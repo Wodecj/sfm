@@ -1,22 +1,39 @@
-# SFM 神秘模块
+# SFM 神秘模块 · 202408160739 修复版 R1
 
-这里分别提供 SingBox For Magisk 的 202408160739 原版和依赖检测修复版。原模块作者为 Puer_Nya，R1 是基于原包制作的社区修订版。
+基于 Puer_Nya 的 [202408160739 原版](https://github.com/Wodecj/sfm/releases/tag/v202408160739) 制作。R1 改进了 Termux 依赖检测，保留原版面板。
 
-| 版本 | 适用场景 | 下载 |
-| --- | --- | --- |
-| [修复版 R1](https://github.com/Wodecj/sfm/releases/tag/v202408160739-r1) | 排查 `unknown operand`、`node 损坏` 等安装报错 | [下载 R1 ZIP](https://github.com/Wodecj/sfm/releases/download/v202408160739-r1/SFM-202408160739-diag-r1.zip) |
-| [原版](https://github.com/Wodecj/sfm/releases/tag/v202408160739) | 保留原始安装行为，用于版本对照 | [下载原版 ZIP](https://github.com/Wodecj/sfm/releases/download/v202408160739/SFM-202408160739-original.zip) |
+[下载 R1 完整模块 ZIP](https://github.com/Wodecj/sfm/releases/download/v202408160739-r1/SFM-202408160739-diag-r1.zip) · [查看发布说明](https://github.com/Wodecj/sfm/releases/tag/v202408160739-r1)
 
-两个包的模块 ID 都是 `SingBox_For_Magisk`，请选择其中一个。GitHub 自动生成的 Source code 压缩包只包含仓库说明，无法刷入。每个 Release 都附有模块 ZIP 的 SHA-256。
+请下载完整模块，GitHub 自动生成的 Source code 压缩包无法刷入。
 
-## 安装前
+## 修复内容
 
-适用于 ARM64 设备。请先备份重要数据和已有模块配置，在 Termux 中分别运行 `node -v` 和 `aapt v`，确认都能显示版本号。需要安装依赖时可参考 [Termux 软件包管理文档](https://github.com/termux/termux-packages/wiki/Package-Management)。
+- 修正启动模式判断和依赖包检查，避免包名或空输出引起的 `unknown operand` 报错。
+- 分别检查 Termux 中的 dpkg、Node.js 和 aapt。失败时输出 `[SFM-DIAG]` 提示，区分文件不可见、缺少执行权限和程序启动失败。
+- 启动失败时临时取消 `LD_LIBRARY_PATH` 做一次对照测试。原检查失败仍会停止安装。
 
-两版均保留原版的 Root 后台服务、递归 `7777` 权限设置、配套 APK 安装选项和网络转发逻辑。首次使用请修改默认口令，保持管理面板仅在本机访问。请在了解风险并信任包内程序后再安装。
+仅 `customize.sh` 有变动，其余 78 个 ZIP 条目的内容与原版一致。模块内部版本号保持不变。原包的 Root 后台、递归 `7777` 权限、配套 APK 和网络转发逻辑均保留。安装前请备份，确认信任包内程序，首次使用后修改默认口令。
 
-## R1 的验证范围
+## 当 Magisk 找不到 Termux 依赖时
 
-R1 只修改了 `customize.sh`。当 Magisk 安装进程看不到 Termux 的私有目录时，R1 会报告检查失败。它不会关闭 Android 应用隔离。详见 [R1 安装说明](https://github.com/Wodecj/sfm/releases/tag/v202408160739-r1)。
+如果 Termux 内 `node -v` 和 `aapt v` 正常，安装日志却同时显示 `dpkg: not found` 和两个文件不可见，请先检查安装进程能否访问 Termux 目录。R1 不会关闭应用隔离。
 
-在 Redmi K50、Android 14、Magisk 31.1 上，从已授权的 Termux 安装 R1 后，模块显示环境正常，本机管理页面返回 HTTP 200。未验证代理转发及其他机型。
+在 Redmi K50、Android 14、Magisk 31.1 上，以下操作通过了实机验证。
+
+1. 把上面的 R1 模块 ZIP 保存到手机的 Download 目录，保持文件名不变。
+2. 在 Magisk 的「超级用户」中临时授权 Termux。在 Termux 中执行 `su -c id`，确认显示 `uid=0`。
+3. 在 Termux 中运行下方 [Magisk 安装命令](https://topjohnwu.github.io/Magisk/tools.html)，按提示选择是否安装配套 APK。
+
+```sh
+su -c 'magisk --install-module /sdcard/Download/SFM-202408160739-diag-r1.zip'
+```
+
+4. 确认安装成功后重启并解锁一次，打开本机面板 `http://127.0.0.1:23333/`。完成后撤销不再需要的临时授权。
+
+实测模块显示「环境正常」，Node 后台运行，本机面板返回 HTTP 200。配套 APK 在测试机上单独补装。未验证代理联网、旧配置迁移或其他设备。
+
+## SHA-256
+
+```text
+9ba4388e4db46d65d34bd1f16cd5a596aeb30e3256cb44602e0b4038af35b185  SFM-202408160739-diag-r1.zip
+```
