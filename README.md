@@ -1,49 +1,78 @@
 # SFM 神秘模块
 
-SingBox For Magisk 原作者为 Puer_Nya。本仓库保存原版和社区修订版。最新的 [20261222 自定义背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222) 在 R1 基础上只更新了管理面板，模块内部版本仍显示 202408160739。
+**[20261222 全屏背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222-fullscreen)** 支持自选图片、双指缩放和横竖屏自动适配。新选的图片默认等比例裁剪，铺满整个面板。
 
-## 选择一个下载
+SingBox For Magisk 原作者为 Puer_Nya。本仓库保存原版和社区修订版。全屏版在 R1 基础上只更新管理面板，模块内部版本仍显示 `202408160739`。可通过下方的检查命令识别面板版本。
 
-| 使用情况 | 下载 | 使用方法 |
-| --- | --- | --- |
-| 已安装 202408160739 原版或 R1 | [面板更新脚本](https://github.com/Wodecj/sfm/releases/download/v20261222/SFM-20261222.sh) | 在 Termux 运行，无需重新刷入或重启手机 |
-| 首次安装，需要自定义背景 | [完整模块 ZIP](https://github.com/Wodecj/sfm/releases/download/v20261222/SFM-20261222.zip) | 先阅读下方安装说明，保留 ZIP 格式 |
-| 需要旧版 | [修复版 R1](https://github.com/Wodecj/sfm/releases/tag/v202408160739-r1) · [原版](https://github.com/Wodecj/sfm/releases/tag/v202408160739) | 两版都使用原始面板 |
+## 选择下载
 
-每个版本的校验值都在对应的 Release 说明里。各版模块 ID 均为 `SingBox_For_Magisk`。GitHub 自动生成的 Source code 压缩包只含仓库说明，无法刷入。
+| 当前情况 | 下载及操作 |
+| --- | --- |
+| 首次安装 | 下载 [全屏版完整模块 ZIP](https://github.com/Wodecj/sfm/releases/download/v20261222-fullscreen/SFM-20261222-fullscreen.zip)，先阅读[安装注意事项](#完整模块安装前)。装好后无需再运行脚本。 |
+| 已有原版或 R1，面板没有「背景」入口 | 下载 [① 自定义背景脚本](https://github.com/Wodecj/sfm/releases/download/v20261222/SFM-20261222.sh) 和 [② 全屏版脚本](https://github.com/Wodecj/sfm/releases/download/v20261222-fullscreen/SFM-20261222-fullscreen.sh)，依次执行。 |
+| 已有 v20261222 自定义背景版 | 只下载 [② 全屏版脚本](https://github.com/Wodecj/sfm/releases/download/v20261222-fullscreen/SFM-20261222-fullscreen.sh)，从第 ② 步开始。 |
+| 已有 v20261222-fullscreen 全屏版 | 无需更新，直接打开「背景」调整显示方式。 |
+
+请从对应的 [Release 页面](https://github.com/Wodecj/sfm/releases) 核对文件的 SHA-256。各版模块 ID 均为 `SingBox_For_Magisk`。GitHub 自动生成的 Source code 压缩包只含仓库说明，无法刷入。
 
 ## 修改背景
 
 1. 在主页或「出站设置」底部点击「背景」，打开「主题背景」。
-2. 选择海洋、森林、晚霞，或点击「选择背景图片」导入不超过 20 MiB 的本地图片。图片会以静态副本保存，长边最多 2560 像素。
-3. 选择完整显示、裁剪铺满或拉伸铺满。裁剪时可拖动图片、双指缩放或使用滑杆放大至 4 倍。
-4. 分别调节背景遮罩和卡片不透明度，点击「保存并应用」。要撤销自定义效果，点「恢复默认」后保存。
+2. 选择海洋、森林、晚霞，或导入不超过 20 MiB 的本地图片。面板保存静态副本，长边最多 2560 像素。
+3. 默认「裁剪铺满」会保留图片比例，超出屏幕的部分会被裁掉。点击「调整裁剪位置」可拖动图片、双指缩放或使用滑杆放大至 4 倍。要保留整张图片可选「完整显示」，允许变形时可选「拉伸铺满」。
+4. 分别调节背景遮罩和卡片不透明度，点击「保存并应用」。要恢复原始外观，点击「恢复默认」后保存。
+
+从上一版升级时，原有「完整显示」会先按「裁剪铺满」显示。可手动切回「完整显示」并保存。原有裁剪位置、缩放比例和拉伸模式会保留。
 
 背景功能参考 [ClashMetaForAndroid](https://github.com/Wodecj/ClashMetaForAndroid)。图片由当前面板在本地处理。App 和浏览器分别保存设置，切换访问地址或清除站点数据后可能需要重新选择。若 App 无法唤起相册，可用浏览器打开本机面板并在浏览器内使用。
 
 ## 只更新面板
 
-将 `SFM-20261222.sh` 保存到手机内部存储的 Download 目录。核对发布页的 SHA-256，临时授权 Termux 使用 Root，然后执行以下命令。
+将所需的 `.sh` 文件按原名保存到手机内部存储的 Download 目录。核对校验值后，在临时授权 Root 的 Termux 中执行。脚本只备份并替换 `/data/adb/sfm/src/maho/index.html.gz`，不改订阅、代理设置或配套 APK。
+
+**① 原版或 R1 升级到自定义背景版**
 
 ```sh
 su -c 'sh /sdcard/Download/SFM-20261222.sh'
 ```
 
-出现 `SFM_UPDATED` 或 `SFM_ALREADY_UPDATED` 后，刷新页面或重新打开面板。脚本只替换 `/data/adb/sfm/src/maho/index.html.gz`，更新前备份到 `/data/adb/sfm-panel-before-20261222.gz`。若文件和已知版本不匹配，脚本会停止。它不修改订阅、代理设置或配套 APK。
+看到 `SFM_UPDATED` 或 `SFM_ALREADY_UPDATED` 后再做第 ② 步。已有自定义背景版的设备可跳过第 ① 步。
 
-仅检查面板版本可执行
+**② 自定义背景版升级到全屏版**
 
 ```sh
-su -c 'sh /sdcard/Download/SFM-20261222.sh check'
+su -c 'sh /sdcard/Download/SFM-20261222-fullscreen.sh'
 ```
 
-如需从脚本生成的备份回退，执行以下命令并刷新。直接安装新版完整包的设备没有这份备份。
+看到 `SFM_UPDATED` 或 `SFM_ALREADY_UPDATED` 后刷新面板即可，无需重启手机。若出现 `SFM_ERROR`，请停止并核对当前版本及备份。脚本遇到不匹配的文件时会停止，避免覆盖自定义改动。
+
+### 检查面板版本
+
+以下命令只检查文件，不会安装更新。
+
+```sh
+su -c 'sh /sdcard/Download/SFM-20261222-fullscreen.sh check'
+```
+
+`SFM_FULLSCREEN` 表示已是全屏版，`SFM_THEME` 表示可以执行第 ② 步。全屏版脚本只识别这两个版本。原版或 R1 可改用 `SFM-20261222.sh check` 检查，输出 `SFM_BASE` 时从第 ① 步开始。
+
+### 回退面板
+
+每个脚本单独保存更新前的面板。仅当对应备份存在且校验通过时才能回退。直接安装完整包不会生成这些备份。
+
+从全屏版退回自定义背景版，使用备份 `/data/adb/sfm-panel-before-20261222-fullscreen.gz`。
+
+```sh
+su -c 'sh /sdcard/Download/SFM-20261222-fullscreen.sh restore'
+```
+
+如需继续退回原版或 R1 面板，使用备份 `/data/adb/sfm-panel-before-20261222.gz`。
 
 ```sh
 su -c 'sh /sdcard/Download/SFM-20261222.sh restore'
 ```
 
-操作完成后可关闭 Termux 的临时 Root 授权。
+操作完成后刷新面板，并关闭 Termux 的临时 Root 授权。
 
 ## 完整模块安装前
 
@@ -56,3 +85,9 @@ su -c 'sh /sdcard/Download/SFM-20261222.sh restore'
 R1 只修改了 `customize.sh`。当 Magisk 安装进程看不到 Termux 的私有目录时，R1 会报告检查失败。它不会关闭 Android 应用隔离。详见 [R1 安装说明](https://github.com/Wodecj/sfm/releases/tag/v202408160739-r1)。
 
 在 Redmi K50、Android 14、Magisk 31.1 上，从已授权的 Termux 安装 R1 后，模块显示环境正常，本机管理页面返回 HTTP 200。未验证代理转发及其他机型。
+
+## 历史版本
+
+- [20261222 自定义背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222)
+- [202408160739 修复版 R1](https://github.com/Wodecj/sfm/releases/tag/v202408160739-r1)
+- [202408160739 原版](https://github.com/Wodecj/sfm/releases/tag/v202408160739)
