@@ -12,6 +12,52 @@ import (
 	"strings"
 )
 
+// migrateLegacyRuleSetURL rewrites dead/incompatible 2024 upstream rule_set URLs
+// (UptonEdward 404, Yuu518 SRS v4, outdated CHIZI-0618) into verified MetaCubeX SRS v2 URLs.
+func migrateLegacyRuleSetURL(raw string) string {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return u
+	}
+	const metaBase = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/"
+	exact := map[string]string{
+		"https://raw.githubusercontent.com/Yuu518/sing-box-rules/rule_set/rule_set_site/category-ads-all.srs":            metaBase + "geosite/category-ads-all.srs",
+		"https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-geolocation-!cn.srs":                metaBase + "geosite/geolocation-!cn.srs",
+		"https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-geolocation-!cn@cn.srs":             metaBase + "geosite/category-companies@cn.srs",
+		"https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-cn.srs":                             metaBase + "geosite/cn.srs",
+		"https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-cn@!cn.srs":                         metaBase + "geosite/category-companies@!cn.srs",
+		"https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-apple.srs":                          metaBase + "geosite/apple.srs",
+		"https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-tiktok@!cn.srs":   metaBase + "geosite/tiktok@!cn.srs",
+		"https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-bytedance.srs":    metaBase + "geosite/bytedance.srs",
+		"https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-huya.srs":         metaBase + "geosite/huya.srs",
+		"https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-douyu.srs":        metaBase + "geosite/douyu.srs",
+	}
+	if mapped, ok := exact[u]; ok {
+		return mapped
+	}
+	for _, pfx := range []string{
+		"https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-",
+		"https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-",
+		"https://raw.githubusercontent.com/Yuu518/sing-box-rules/rule_set/rule_set_site/",
+	} {
+		if strings.HasPrefix(u, pfx) && strings.HasSuffix(u, ".srs") {
+			name := strings.TrimPrefix(u, pfx)
+			return metaBase + "geosite/" + name
+		}
+	}
+	for _, pfx := range []string{
+		"https://raw.githubusercontent.com/UptonEdward/sing-geoip/rule-set/geoip-",
+		"https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geoip-",
+		"https://raw.githubusercontent.com/Yuu518/sing-box-rules/rule_set/rule_set_ip/",
+	} {
+		if strings.HasPrefix(u, pfx) && strings.HasSuffix(u, ".srs") {
+			name := strings.TrimPrefix(u, pfx)
+			return metaBase + "geoip/" + name
+		}
+	}
+	return u
+}
+
 // CompileToSingBox114 compiles SFM's panel/baseConfig.yaml model into
 // clean, deprecation-free official SagerNet/sing-box 1.14+ JSON.
 func CompileToSingBox114(rawConfig map[string]any, baseDir string, platform string) map[string]any {
@@ -751,8 +797,16 @@ func CompileToSingBox114(rawConfig map[string]any, baseDir string, platform stri
 				delete(clean, "notice")
 				if clean["type"] == "remote" {
 					delete(clean, "path")
-					if det, _ := clean["download_detour"].(string); det == directTag || (det != "" && !validOutboundTags[det]) {
+					if u, ok := clean["url"].(string); ok {
+						clean["url"] = migrateLegacyRuleSetURL(u)
+					}
+					if det, ok := clean["download_detour"].(string); ok {
 						delete(clean, "download_detour")
+						if det != "" && det != directTag && validOutboundTags[det] {
+							if _, hasHC := clean["http_client"]; !hasHC {
+								clean["http_client"] = map[string]any{"detour": det}
+							}
+						}
 					}
 				}
 				rsOut = append(rsOut, clean)

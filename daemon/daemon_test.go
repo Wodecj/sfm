@@ -155,6 +155,90 @@ func TestGoCompilerValidatedByRealSingBox114(t *testing.T) {
 	}
 }
 
+func TestLegacy2024RuleSetAutoMigrationAndHttpClient(t *testing.T) {
+	tmpDir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(tmpDir, "src", "log"), 0o755)
+	legacyYAML := `
+outbounds:
+  - tag: 本机直连
+    type: direct
+  - tag: 国外出口
+    type: selector
+    outbounds:
+      - 本机直连
+dns:
+  servers:
+    - tag: direct-dns
+      address: 223.5.5.5
+  rules: []
+route:
+  rule_set:
+    - tag: 广告拦截
+      type: remote
+      format: binary
+      path: ./RuleProviders/广告拦截.srs
+      url: https://raw.githubusercontent.com/Yuu518/sing-box-rules/rule_set/rule_set_site/category-ads-all.srs
+      download_detour: 国外出口
+    - tag: 海外公司-域名
+      type: remote
+      format: binary
+      url: https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-geolocation-!cn.srs
+      download_detour: 国外出口
+    - tag: 海外公司-大陆服务-域名
+      type: remote
+      format: binary
+      url: https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-geolocation-!cn@cn.srs
+      download_detour: 国外出口
+    - tag: 大陆相关-海外服务-域名
+      type: remote
+      format: binary
+      url: https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-cn@!cn.srs
+      download_detour: 国外出口
+    - tag: 苹果-域名
+      type: remote
+      format: binary
+      url: https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-apple.srs
+      download_detour: 国外出口
+    - tag: tiktok-域名
+      type: remote
+      format: binary
+      url: https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-tiktok@!cn.srs
+      download_detour: 国外出口
+  rules: []
+  final: 国外出口
+`
+	_ = os.WriteFile(filepath.Join(tmpDir, "src", "baseConfig.yaml"), []byte(legacyYAML), 0o644)
+
+	app := NewApp(tmpDir)
+	if err := app.LoadBaseConfig(); err != nil {
+		t.Fatalf("LoadBaseConfig failed: %v", err)
+	}
+	// Verify baseConfig.yaml itself was persisted with migrated URLs
+	saved, _ := os.ReadFile(filepath.Join(tmpDir, "src", "baseConfig.yaml"))
+	savedStr := string(saved)
+	for _, dead := range []string{"UptonEdward", "Yuu518", "CHIZI-0618"} {
+		if strings.Contains(savedStr, dead) {
+			t.Fatalf("saved baseConfig.yaml still contains dead source %q", dead)
+		}
+	}
+	if !strings.Contains(savedStr, "category-companies@cn.srs") || !strings.Contains(savedStr, "category-companies@!cn.srs") {
+		t.Fatalf("expected MetaCubeX category-companies mappings in saved baseConfig.yaml")
+	}
+
+	compiled := CompileToSingBox114(app.baseCfg, tmpDir, "linux")
+	rm := compiled["route"].(map[string]any)
+	for _, it := range rm["rule_set"].([]any) {
+		rs := it.(map[string]any)
+		if _, hasOld := rs["download_detour"]; hasOld {
+			t.Fatalf("remote rule_set %v must not keep deprecated download_detour", rs["tag"])
+		}
+		hc, ok := rs["http_client"].(map[string]any)
+		if !ok || hc["detour"] != "国外出口" {
+			t.Fatalf("remote rule_set %v expected http_client.detour=国外出口, got %+v", rs["tag"], rs["http_client"])
+		}
+	}
+}
+
 func TestHTTPAPIEndpointsSecurityAndCRUD(t *testing.T) {
 	tmpDir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(tmpDir, "src", "log"), 0o755)

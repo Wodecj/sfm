@@ -1,5 +1,14 @@
 # 更新日志（Changelog）
 
+## [v20261223.6] - 增量升级自动迁移旧版失效规则集链接 & 消除 sing-box 1.14 `download_detour` 警告
+
+- **修复从旧版覆盖升级后 `sing-box 1.14` 报 `404 Not Found` 导致核心启动失败的问题**：
+  - 增量升级会保留用户原有的 `/data/adb/sfm/src/baseConfig.yaml`（以保护订阅与自建规则），导致从 2024 原版升级的老配置里仍残留已失效的 `UptonEdward/sing-geosite`（404）、`Yuu518/sing-box-rules`（SRS v4）和过期 `CHIZI-0618` 规则集链接。
+  - 现 `sfm-daemon` 启动加载 `baseConfig.yaml` 与编译 `box.json` 时，会自动检测并将全部旧版失效规则集链接无损迁移为已验证可用的 `MetaCubeX/meta-rules-dat/sing` 规则源，同时自动写回持久化，无需手动重置配置或重新添加订阅。
+- **消除 `sing-box 1.14` 运行时 `legacy download_detour remote rule-set option is deprecated` 警告**：
+  - 配置编译层现自动将远程 `rule_set` 的 `download_detour` 转换为 `sing-box 1.14` 标准 `http_client: { detour }` 写法，实现检查与运行双零弃用警告。
+- **核心日志级别区分**：`singBox` 输出的 `WARN[...]` 与 `INFO[...]` 不再全部标红为 `err 核心报错`，分别归类为 `warn 核心警告` 与 `info 核心输出`。
+
 ## [v20261223.5] - P2-2 彻底去 Termux 化：纯 Go 静态守护进程与内置 APK 标签解析
 
 - **彻底告别 Termux、`Node.js` 与 `aapt` 依赖**：

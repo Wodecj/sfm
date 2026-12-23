@@ -295,7 +295,15 @@ func (k *KernelController) startInner() error {
 	go func() {
 		sc := bufio.NewScanner(stderr)
 		for sc.Scan() {
-			k.app.logErr("核心报错：" + sc.Text())
+			line := sc.Text()
+			switch {
+			case strings.Contains(line, "WARN["):
+				k.app.logWarn("核心警告：" + line)
+			case strings.Contains(line, "INFO["):
+				k.app.logInfo("核心输出：" + line)
+			default:
+				k.app.logErr("核心报错：" + line)
+			}
 		}
 	}()
 

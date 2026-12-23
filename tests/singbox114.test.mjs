@@ -76,7 +76,7 @@ test('compileToSingBox114 converts PuerNya legacy schema into clean official sin
       ],
       route: {
         rule_set: [
-          { tag: 'cn', type: 'remote', format: 'binary', path: './RuleProviders/cn.srs', url: 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs', download_detour: '国外出口' },
+          { tag: 'cn', type: 'remote', format: 'binary', path: './RuleProviders/cn.srs', url: 'https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-cn.srs', download_detour: '国外出口' },
         ],
         rules: [
           { protocol: 'dns', outbound: '域名解析' },
@@ -121,6 +121,9 @@ test('compileToSingBox114 converts PuerNya legacy schema into clean official sin
     assert.equal(out.route.default_domain_resolver, 'direct-dns');
     assert.equal(out.route.concurrent_dial, undefined);
     assert.equal(out.route.rule_set[0].path, undefined);
+    assert.equal(out.route.rule_set[0].download_detour, undefined);
+    assert.deepEqual(out.route.rule_set[0].http_client, { detour: '国外出口' });
+    assert.equal(out.route.rule_set[0].url, 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs');
     assert.deepEqual(out.route.rules[0], { action: 'sniff' });
     assert.ok(out.route.rules.some((r) => r.action === 'hijack-dns' && r.outbound === undefined));
     assert.ok(out.route.rules.some((r) => r.action === 'reject' && r.outbound === undefined));

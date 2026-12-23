@@ -451,6 +451,40 @@ export function compileToSingBox114(rawConfig, baseDir, fsMod = fs, pathMod = pa
   }
 
   // --- 5. Migrate Route (rule actions, remote rule_set path strip, default_domain_resolver) ---
+  const migrateLegacyRuleSetUrl = (raw) => {
+    if (typeof raw !== 'string') return raw;
+    const u = raw.trim();
+    const metaBase = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/';
+    const exact = {
+      'https://raw.githubusercontent.com/Yuu518/sing-box-rules/rule_set/rule_set_site/category-ads-all.srs': metaBase + 'geosite/category-ads-all.srs',
+      'https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-geolocation-!cn.srs': metaBase + 'geosite/geolocation-!cn.srs',
+      'https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-geolocation-!cn@cn.srs': metaBase + 'geosite/category-companies@cn.srs',
+      'https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-cn.srs': metaBase + 'geosite/cn.srs',
+      'https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-cn@!cn.srs': metaBase + 'geosite/category-companies@!cn.srs',
+      'https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-apple.srs': metaBase + 'geosite/apple.srs',
+      'https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-tiktok@!cn.srs': metaBase + 'geosite/tiktok@!cn.srs',
+      'https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-bytedance.srs': metaBase + 'geosite/bytedance.srs',
+      'https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-huya.srs': metaBase + 'geosite/huya.srs',
+      'https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-douyu.srs': metaBase + 'geosite/douyu.srs',
+    };
+    if (exact[u]) return exact[u];
+    for (const pfx of [
+      'https://raw.githubusercontent.com/UptonEdward/sing-geosite/rule-set/geosite-',
+      'https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geosite-',
+      'https://raw.githubusercontent.com/Yuu518/sing-box-rules/rule_set/rule_set_site/',
+    ]) {
+      if (u.startsWith(pfx) && u.endsWith('.srs')) return metaBase + 'geosite/' + u.slice(pfx.length);
+    }
+    for (const pfx of [
+      'https://raw.githubusercontent.com/UptonEdward/sing-geoip/rule-set/geoip-',
+      'https://raw.githubusercontent.com/CHIZI-0618/v2ray-rules-dat/release/singbox_rule_set/geoip-',
+      'https://raw.githubusercontent.com/Yuu518/sing-box-rules/rule_set/rule_set_ip/',
+    ]) {
+      if (u.startsWith(pfx) && u.endsWith('.srs')) return metaBase + 'geoip/' + u.slice(pfx.length);
+    }
+    return u;
+  };
+
   if (cfg.route && typeof cfg.route === 'object') {
     delete cfg.route.notice;
     delete cfg.route.concurrent_dial;
@@ -470,8 +504,15 @@ export function compileToSingBox114(rawConfig, baseDir, fsMod = fs, pathMod = pa
           if (clean.type === 'remote') {
             // Official sing-box rejects `path` on remote rule_set (uses cache_file instead)
             delete clean.path;
-            if (clean.download_detour === directTag || (clean.download_detour && !validOutboundTags.has(clean.download_detour))) {
+            if (typeof clean.url === 'string') {
+              clean.url = migrateLegacyRuleSetUrl(clean.url);
+            }
+            if (typeof clean.download_detour === 'string') {
+              const det = clean.download_detour;
               delete clean.download_detour;
+              if (det && det !== directTag && validOutboundTags.has(det) && !clean.http_client) {
+                clean.http_client = { detour: det };
+              }
             }
           }
           return clean;

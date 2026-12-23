@@ -1,6 +1,6 @@
 {
   "name": "sfm-magisk",
-  "version": "20261223.5.0",
+  "version": "20261223.6.0",
   "private": true,
   "type": "module",
   "description": "SingBox For Magisk community-maintained build, scripts, configs, panel, and backend patches",

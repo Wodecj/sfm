@@ -273,7 +273,28 @@ func (a *App) LoadBaseConfig() error {
 	if _, ok := m["route"].(map[string]any); !ok {
 		m["route"] = map[string]any{"rules": []any{}, "rule_set": []any{}}
 	}
+	// Auto-migrate legacy 2024 dead rule_set URLs preserved across incremental upgrades
+	migratedCount := 0
+	if rm, ok := m["route"].(map[string]any); ok {
+		if rsList, ok := rm["rule_set"].([]any); ok {
+			for _, it := range rsList {
+				if rs, ok := it.(map[string]any); ok && rs["type"] == "remote" {
+					if u, ok := rs["url"].(string); ok {
+						fixed := migrateLegacyRuleSetURL(u)
+						if fixed != u {
+							rs["url"] = fixed
+							migratedCount++
+						}
+					}
+				}
+			}
+		}
+	}
 	a.baseCfg = m
+	if migratedCount > 0 {
+		_ = a.SaveBaseConfigLocked()
+		a.logInfo(fmt.Sprintf("已自动迁移 %d 条旧版失效规则集链接至 MetaCubeX 规则源", migratedCount))
+	}
 	return nil
 }
 

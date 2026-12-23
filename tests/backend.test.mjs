@@ -82,8 +82,9 @@ test('P1 backend patcher strips sourcemap and fixes all static security/bug/poll
   assert.ok(patched.includes('chmod 0755'), 'bundle must use chmod 0755');
   assert.ok(!patched.includes('for(let n of n.fallback_rules)'), 'DnsServerDetail ReferenceError fixed');
   assert.ok(!patched.includes('delete tempObj[t]'), 'DnsFakeIP tempObj ReferenceError fixed');
-  assert.ok(!patched.includes('UptonEdward/sing-geosite'), '404 UptonEdward URLs removed from default template');
-  assert.ok(!patched.includes('Yuu518/sing-box-rules'), 'incompatible v4 Yuu518 URL removed from default template');
+  const patchedWithoutMigrationTable = patched.replace(/const migrateLegacyRuleSetUrl\s*=[\s\S]*?return u;\s*\};/, '');
+  assert.ok(!patchedWithoutMigrationTable.includes('UptonEdward/sing-geosite'), '404 UptonEdward URLs removed from default template');
+  assert.ok(!patchedWithoutMigrationTable.includes('Yuu518/sing-box-rules'), 'incompatible v4 Yuu518 URL removed from default template');
   assert.ok(!patched.includes('/data/data/com.termux/files/usr/bin/ps'), '1s ps execSync polling removed');
   assert.ok(!patched.includes('ip address | grep -w inet'), '500ms ip address execSync polling removed');
   assert.ok(patched.includes('t.listen(parseInt(r,10),sfmBindHost,e)'), 'must bind to real bindHost');
