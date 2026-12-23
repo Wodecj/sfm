@@ -23,7 +23,7 @@ test('panel/index.html inline script parses cleanly and fixes refresh() + Blob s
   assert.match(m[1], /createImageBitmap/);
   assert.match(m[1], /getBlobUrl/);
   assert.match(m[1], /if\(!gesture\|\|!current\)/);
-  assert.match(html, /backdrop-filter:blur\(10px\)/);
+  assert.doesNotMatch(html, /#app>:is\(\.outside,\.auth\)[^}]*backdrop-filter/, 'cards must stay crystal-clear without forced blur');
 });
 
 test('panel/Initialization.js handles modern, unknown WebView, old, and IE UAs safely', () => {

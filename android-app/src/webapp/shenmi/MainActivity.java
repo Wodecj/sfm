@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private ValueCallback<Uri[]> pendingCallback;
+    private int insetTopDp = 0;
+    private int insetBottomDp = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,21 +43,26 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
-        // Handle Android 15/16 (targetSdk 35) edge-to-edge system bar insets cleanly
+        // Edge-to-edge: let wallpaper bleed behind transparent status/nav bars while passing safe insets to WebView
         root.setOnApplyWindowInsetsListener((view, insets) -> {
+            float density = getResources().getDisplayMetrics().density;
+            if (density <= 0f) density = 1f;
+            int topPx, bottomPx, imeBottomPx = 0;
             if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.ime()
-                );
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                topPx = sys.top;
+                bottomPx = sys.bottom;
+                imeBottomPx = ime.bottom;
             } else {
-                view.setPadding(
-                        insets.getSystemWindowInsetLeft(),
-                        insets.getSystemWindowInsetTop(),
-                        insets.getSystemWindowInsetRight(),
-                        insets.getSystemWindowInsetBottom()
-                );
+                topPx = insets.getSystemWindowInsetTop();
+                bottomPx = insets.getSystemWindowInsetBottom();
             }
+            insetTopDp = Math.round(topPx / density);
+            insetBottomDp = Math.round(bottomPx / density);
+            // Only apply bottom view padding when soft keyboard (IME) is open
+            view.setPadding(0, 0, 0, imeBottomPx > bottomPx ? imeBottomPx : 0);
+            injectSafeInsets();
             return insets;
         });
 
@@ -77,6 +84,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void injectSafeInsets() {
+        if (webView == null) return;
+        String js = "document.documentElement.style.setProperty('--sfm-inset-top','" + insetTopDp + "px');"
+                + "document.documentElement.style.setProperty('--sfm-inset-bottom','" + insetBottomDp + "px');";
+        webView.evaluateJavascript(js, null);
+    }
+
     private void applySystemBarAppearance() {
         Window window = getWindow();
         if (window == null) return;
@@ -85,11 +99,11 @@ public class MainActivity extends Activity {
 
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        int bg = night ? Color.parseColor("#0E1823") : Color.WHITE;
-        window.setStatusBarColor(bg);
-        window.setNavigationBarColor(bg);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
 
         if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
             final int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             final int appearance = night ? 0 : mask;
@@ -105,7 +119,10 @@ public class MainActivity extends Activity {
                 });
             }
         } else if (Build.VERSION.SDK_INT >= 23) {
-            int flags = decor.getSystemUiVisibility();
+            int flags = decor.getSystemUiVisibility()
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
             if (night) {
                 flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             } else {
@@ -141,6 +158,12 @@ public class MainActivity extends Activity {
                 } catch (ActivityNotFoundException ignored) {
                 }
                 return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                injectSafeInsets();
             }
 
             @Override
