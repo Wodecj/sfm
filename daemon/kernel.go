@@ -338,6 +338,13 @@ func (k *KernelController) startInner() error {
 
 	k.app.logInfo("核心开始工作")
 
+	k.mu.Lock()
+	activeProxy := k.clashProxy
+	k.mu.Unlock()
+	if activeProxy != nil {
+		activeProxy.StartAutoHealthcheck()
+	}
+
 	go func() {
 		sc := bufio.NewScanner(stdout)
 		for sc.Scan() {

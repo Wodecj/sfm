@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,6 +28,9 @@ type ClashCompatProxy struct {
 	secret        string
 	providerNodes map[string][]string
 	compiled      map[string]any
+	ctx           context.Context
+	cancel        context.CancelFunc
+	closeOnce     sync.Once
 }
 
 func allocFreeLoopbackAddr() (string, error) {
@@ -67,6 +71,7 @@ func StartClashCompatProxy(
 		writeText(w, http.StatusBadGateway, "sing-box Clash API 暂未就绪: "+e.Error())
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
 	p := &ClashCompatProxy{
 		app:           app,
 		ln:            ln,
@@ -76,6 +81,8 @@ func StartClashCompatProxy(
 		secret:        secret,
 		providerNodes: providerNodes,
 		compiled:      compiled,
+		ctx:           ctx,
+		cancel:        cancel,
 	}
 	p.srv = &http.Server{Handler: http.HandlerFunc(p.serveHTTP)}
 	go func() {
@@ -88,12 +95,17 @@ func (p *ClashCompatProxy) Close() {
 	if p == nil {
 		return
 	}
-	if p.srv != nil {
-		_ = p.srv.Close()
-	}
-	if p.ln != nil {
-		_ = p.ln.Close()
-	}
+	p.closeOnce.Do(func() {
+		if p.cancel != nil {
+			p.cancel()
+		}
+		if p.srv != nil {
+			_ = p.srv.Close()
+		}
+		if p.ln != nil {
+			_ = p.ln.Close()
+		}
+	})
 }
 
 func (p *ClashCompatProxy) checkSecret(r *http.Request) bool {
@@ -193,8 +205,8 @@ func (p *ClashCompatProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	p.proxy.ServeHTTP(w, r)
 }
 
-func (p *ClashCompatProxy) fetchUpstreamJSON(pathWithQuery string) (map[string]any, int, error) {
-	req, err := http.NewRequest(http.MethodGet, p.upstreamURL.String()+pathWithQuery, nil)
+func (p *ClashCompatProxy) fetchUpstreamJSONCtx(ctx context.Context, pathWithQuery string) (map[string]any, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.upstreamURL.String()+pathWithQuery, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -215,6 +227,10 @@ func (p *ClashCompatProxy) fetchUpstreamJSON(pathWithQuery string) (map[string]a
 		return nil, resp.StatusCode, err
 	}
 	return out, resp.StatusCode, nil
+}
+
+func (p *ClashCompatProxy) fetchUpstreamJSON(pathWithQuery string) (map[string]any, int, error) {
+	return p.fetchUpstreamJSONCtx(p.ctx, pathWithQuery)
 }
 
 func (p *ClashCompatProxy) collectClashModes() []string {
@@ -354,30 +370,39 @@ func (p *ClashCompatProxy) handleProvidersProxies(w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, map[string]any{"providers": providersOut})
 }
 
-func (p *ClashCompatProxy) handleProviderHealthcheck(w http.ResponseWriter, r *http.Request, name string) {
-	tags := p.providerNodes[name]
-	testURL := r.URL.Query().Get("url")
+func (p *ClashCompatProxy) runTagsDelayTest(ctx context.Context, tags []string, testURL, timeout string) map[string]int {
 	if testURL == "" {
 		testURL = "https://www.gstatic.com/generate_204"
 	}
-	timeout := r.URL.Query().Get("timeout")
 	if timeout == "" {
 		timeout = "5000"
 	}
-
 	results := map[string]int{}
+	if len(tags) == 0 {
+		return results
+	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 8)
 
 	for _, tag := range tags {
+		if ctx.Err() != nil {
+			break
+		}
 		wg.Add(1)
 		go func(t string) {
 			defer wg.Done()
-			sem <- struct{}{}
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
 			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				return
+			}
 			q := fmt.Sprintf("/proxies/%s/delay?timeout=%s&url=%s", url.PathEscape(t), url.QueryEscape(timeout), url.QueryEscape(testURL))
-			if res, status, err := p.fetchUpstreamJSON(q); err == nil && status == http.StatusOK {
+			if res, status, err := p.fetchUpstreamJSONCtx(ctx, q); err == nil && status == http.StatusOK {
 				delay := asInt(res["delay"])
 				if delay > 0 {
 					mu.Lock()
@@ -388,7 +413,136 @@ func (p *ClashCompatProxy) handleProviderHealthcheck(w http.ResponseWriter, r *h
 		}(tag)
 	}
 	wg.Wait()
+	return results
+}
+
+func (p *ClashCompatProxy) handleProviderHealthcheck(w http.ResponseWriter, r *http.Request, name string) {
+	tags := p.providerNodes[name]
+	results := p.runTagsDelayTest(r.Context(), tags, r.URL.Query().Get("url"), r.URL.Query().Get("timeout"))
 	writeJSON(w, http.StatusOK, results)
+}
+
+type providerHCConfig struct {
+	name     string
+	url      string
+	interval time.Duration
+	nextDue  time.Time
+}
+
+// StartAutoHealthcheck waits for sing-box's Clash API to become ready after startup/restart,
+// immediately runs a bounded-concurrency delay test for all enabled providers (matching
+// PuerNya's built-in startup healthcheck), and honors any configured healthcheck_interval.
+func (p *ClashCompatProxy) StartAutoHealthcheck() {
+	if p == nil {
+		return
+	}
+	go func() {
+		// Wait up to 15s for sing-box internal Clash API to answer
+		ready := false
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			if p.ctx.Err() != nil {
+				return
+			}
+			if _, status, err := p.fetchUpstreamJSONCtx(p.ctx, "/configs"); err == nil && status == http.StatusOK {
+				ready = true
+				break
+			}
+			select {
+			case <-p.ctx.Done():
+				return
+			case <-time.After(350 * time.Millisecond):
+			}
+		}
+		if !ready || p.ctx.Err() != nil {
+			return
+		}
+		// Brief settle so sing-box outbound dialers are warm
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-time.After(500 * time.Millisecond):
+		}
+
+		// Snapshot enabled providers & their healthcheck settings
+		p.app.mu.RLock()
+		rawProvs := p.app.getProvidersSliceReadOnly()
+		configs := make([]providerHCConfig, 0, len(rawProvs))
+		for _, it := range rawProvs {
+			m, ok := it.(map[string]any)
+			if !ok {
+				continue
+			}
+			if en, ok := m["enabled"].(bool); ok && !en {
+				continue
+			}
+			name := asStr(m["name"])
+			if name == "" {
+				name = asStr(m["tag"])
+			}
+			if name == "" || len(p.providerNodes[name]) == 0 {
+				continue
+			}
+			hcURL := strings.TrimSpace(asStr(m["healthcheck_url"]))
+			if hcURL == "" {
+				hcURL = "https://www.gstatic.com/generate_204"
+			}
+			var iv time.Duration
+			if rawIv := strings.TrimSpace(asStr(m["healthcheck_interval"])); rawIv != "" {
+				if d, err := time.ParseDuration(rawIv); err == nil && d >= time.Minute {
+					iv = d
+				}
+			}
+			configs = append(configs, providerHCConfig{name: name, url: hcURL, interval: iv})
+		}
+		p.app.mu.RUnlock()
+
+		if len(configs) == 0 {
+			return
+		}
+
+		totalTested, totalAlive := 0, 0
+		hasPeriodic := false
+		for i := range configs {
+			if p.ctx.Err() != nil {
+				return
+			}
+			tags := p.providerNodes[configs[i].name]
+			res := p.runTagsDelayTest(p.ctx, tags, configs[i].url, "5000")
+			totalTested += len(tags)
+			totalAlive += len(res)
+			if configs[i].interval > 0 {
+				configs[i].nextDue = time.Now().Add(configs[i].interval)
+				hasPeriodic = true
+			}
+		}
+		if p.ctx.Err() == nil && totalTested > 0 {
+			p.app.logInfo(fmt.Sprintf("核心启动自动测速完成：%d/%d 个节点可用", totalAlive, totalTested))
+		}
+
+		if !hasPeriodic {
+			return
+		}
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-p.ctx.Done():
+				return
+			case now := <-ticker.C:
+				for i := range configs {
+					if configs[i].interval <= 0 || now.Before(configs[i].nextDue) {
+						continue
+					}
+					if p.ctx.Err() != nil {
+						return
+					}
+					_ = p.runTagsDelayTest(p.ctx, p.providerNodes[configs[i].name], configs[i].url, "5000")
+					configs[i].nextDue = time.Now().Add(configs[i].interval)
+				}
+			}
+		}
+	}()
 }
 
 func summarizeRulePayload(m map[string]any) string {

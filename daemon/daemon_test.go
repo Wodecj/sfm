@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestPureGoAPKLabelReader(t *testing.T) {
@@ -453,4 +455,58 @@ func TestClashCompatProxySynthesizesProvidersAndRules(t *testing.T) {
 	if resp.StatusCode != 200 || len(rl["rules"].([]any)) == 0 {
 		t.Fatalf("expected non-empty /rules, got status=%d body=%+v", resp.StatusCode, rl)
 	}
+}
+
+func TestClashCompatProxyAutoHealthcheckOnStartup(t *testing.T) {
+	tmpDir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(tmpDir, "src", "log"), 0o755)
+	_ = os.MkdirAll(filepath.Join(tmpDir, "ProxyProviders"), 0o755)
+	rawBase, _ := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "baseConfig.yaml"))
+	_ = os.WriteFile(filepath.Join(tmpDir, "src", "baseConfig.yaml"), rawBase, 0o644)
+	_ = os.WriteFile(filepath.Join(tmpDir, "ProxyProviders", "demo.json"), []byte(`{
+		"outbounds": [{"tag":"HK-Auto","type":"anytls","server":"hk.example.com","server_port":443,"password":"secret","tls":{"enabled":true,"server_name":"hk.example.com"}}]
+	}`), 0o644)
+
+	app := NewApp(tmpDir)
+	_ = app.LoadBaseConfig()
+	app.baseCfg["outbound_providers"] = []any{
+		map[string]any{"enabled": true, "name": "demo", "type": "remote", "healthcheck_url": "https://www.gstatic.com/generate_204"},
+	}
+
+	compiled, provNodes := CompileToSingBox114WithMeta(app.baseCfg, tmpDir, "linux")
+
+	var delayHits atomic.Int32
+	mockSingBox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/configs":
+			writeJSON(w, 200, map[string]any{"mode": "规则模式-我不免流-FakeIP"})
+		case "/proxies/HK-Auto/delay":
+			delayHits.Add(1)
+			writeJSON(w, 200, map[string]any{"delay": 38})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockSingBox.Close()
+
+	listenAddr, err := allocFreeLoopbackAddr()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := StartClashCompatProxy(listenAddr, strings.TrimPrefix(mockSingBox.URL, "http://"), "singBox", app, provNodes, compiled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+
+	proxy.StartAutoHealthcheck()
+
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		if delayHits.Load() > 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("expected startup auto healthcheck to test HK-Auto automatically, got 0 hits")
 }

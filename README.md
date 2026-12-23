@@ -2,7 +2,7 @@
 
 SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261223.11（纯 Go 静态守护进程 + 清晰全透明背景 + Clash API 1.14 全兼容代理 + 开源 App + 官方 sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261223.11)**
+当前最新版本：**[v20261223.12（纯 Go 静态守护进程 + 启动自动测速 + 清晰全透明背景 + 开源 App + 官方 sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261223.12)**
 
 完整版本变动见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -40,9 +40,9 @@ SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置�
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.11.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.11/SFM-20261223.11.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
-| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261223.11.apk](https://github.com/Wodecj/sfm/releases/download/v20261223.11/SFM-20261223.11.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
-| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261223.11.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.11/SFM-20261223.11.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.12.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.12/SFM-20261223.12.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
+| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261223.12.apk](https://github.com/Wodecj/sfm/releases/download/v20261223.12/SFM-20261223.12.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
+| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261223.12.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.12/SFM-20261223.12.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
 | 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
 请从对应 [Release 页面](https://github.com/Wodecj/sfm/releases) 的 `SHA256SUMS.txt` 核对文件校验值。GitHub 自动生成的 Source code 压缩包仅含仓库源码，无法直接刷入。
@@ -99,6 +99,7 @@ npm test
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261223.12 核心启动/重启后自动延迟测速 & 定时健康检查](https://github.com/Wodecj/sfm/releases/tag/v20261223.12)
 - [v20261223.11 修复「操作核心 → 出站设置」策略组顺序与「设置 → 出站」不一致](https://github.com/Wodecj/sfm/releases/tag/v20261223.11)
 - [v20261223.10 对齐 v20261222.1 清晰透明背景（去除模糊 + 清除旧页面缓存 + 沉浸式状态栏）](https://github.com/Wodecj/sfm/releases/tag/v20261223.10)
 - [v20261223.8 修复点击「操作核心」白屏（内置 Clash API 1.14 兼容代理层）](https://github.com/Wodecj/sfm/releases/tag/v20261223.8)
