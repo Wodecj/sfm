@@ -2,11 +2,15 @@
 
 SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261223.1（P1 后端安全、稳定性与低耗电修复版）](https://github.com/Wodecj/sfm/releases/tag/v20261223.1)**
+当前最新版本：**[v20261223.2（支持 Magisk / KernelSU 在线更新 + P0/P1 完整修复版）](https://github.com/Wodecj/sfm/releases/tag/v20261223.2)**
 
-## 本版改进（v20261223.1 / P1）
+完整版本变动见 [CHANGELOG.md](CHANGELOG.md)。
 
-在 [v20261223（P0）](https://github.com/Wodecj/sfm/releases/tag/v20261223) 的基础上，全面修复原版 `sfm/bundle` 后端与 `handle` 的安全漏洞、崩溃 Bug 与后台高频轮询耗电问题：
+## 重点特性（含 P0 + P1 + 在线更新）
+
+- **Magisk / KernelSU / APatch 一键在线更新**：`module.prop` 已集成 `updateJson`，刷入 `v20261223.2` 后，后续有新版本时模块管理器会自动显示「更新」按钮并展示更新日志。
+- **自动发布说明**：GitHub Actions 自动从 `CHANGELOG.md` 提取对应版本的中文更新日志与 `SHA256SUMS.txt` 发布到 Release。
+- **P1 后端安全、崩溃修复、降耗电与跨端背景同步**：
 
 - **安全加固**：
   - 修复 `WebController` 漏传 `bindHost` 监听地址导致实际监听 `0.0.0.0` / `::` 的漏洞，真正绑定到配置的 `bindHost`（默认 `127.0.0.1`），并加固 `Host` 校验防止畸形请求崩溃。
@@ -33,25 +37,25 @@ SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置�
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级到 P1（推荐） | 下载 [SFM-20261223.1.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.1/SFM-20261223.1.zip)，在 Magisk / KernelSU / APatch 中刷入（包含后端安全修复、降耗电和跨端背景同步）。 |
-| 仅更新管理面板（不含后端修复） | 下载单步脚本 [SFM-20261223.1.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.1/SFM-20261223.1.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.2.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.2/SFM-20261223.2.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（包含在线更新支持与 P0+P1 全部改进）。之后新版本可直接在模块列表点「更新」。 |
+| 仅更新管理面板（不含后端修复） | 下载单步脚本 [SFM-20261223.2.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.2/SFM-20261223.2.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
 | 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
 请从对应 [Release 页面](https://github.com/Wodecj/sfm/releases) 的 `SHA256SUMS.txt` 核对文件校验值。GitHub 自动生成的 Source code 压缩包仅含仓库源码，无法直接刷入。
 
 ## 只更新面板（单步升级与回退）
 
-将 `SFM-20261223.1.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
+将 `SFM-20261223.2.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
 
 ```sh
 # 1. 检查当前面板版本（只读，不修改文件）
-su -c 'sh /sdcard/Download/SFM-20261223.1.sh check'
+su -c 'sh /sdcard/Download/SFM-20261223.2.sh check'
 
 # 2. 一步升级（自动备份更新前版本）
-su -c 'sh /sdcard/Download/SFM-20261223.1.sh'
+su -c 'sh /sdcard/Download/SFM-20261223.2.sh'
 
 # 3. 如需回退到更新前版本
-su -c 'sh /sdcard/Download/SFM-20261223.1.sh restore'
+su -c 'sh /sdcard/Download/SFM-20261223.2.sh restore'
 ```
 
 ## 本地开发、测试与构建
@@ -89,6 +93,7 @@ npm test
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261223.2 支持 Magisk/KSU 在线更新版](https://github.com/Wodecj/sfm/releases/tag/v20261223.2)
 - [v20261223.1 P1 后端安全与稳定性修复版](https://github.com/Wodecj/sfm/releases/tag/v20261223.1)
 - [v20261223 P0 工程化与基础修复版](https://github.com/Wodecj/sfm/releases/tag/v20261223)
 - [v20261222.1 全屏背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222.1)

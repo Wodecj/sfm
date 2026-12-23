@@ -59,21 +59,11 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           VER="${{ steps.meta.outputs.version }}"
           NOTES_FILE="dist/release-notes.md"
-          {
-            echo "## SFM ${VER} (${{ steps.meta.outputs.channel }})"
-            echo ""
-            echo "### 文件列表"
-            echo "- \`SFM-${VER}.zip\`：完整模块包（ARM64，适用于 Magisk / KernelSU / APatch）。"
-            echo "- \`SFM-${VER}.sh\`：单步离线面板更新脚本（支持从原版 202408160739 / R1 / 20261222 / 20261222.1 一步升级，支持 \`check\` / \`install\` / \`restore\`）。"
-            echo "- \`SHA256SUMS.txt\`：以上产物的 SHA-256 校验文件。"
-            echo ""
-            echo "### SHA-256"
-            echo '```'
-            cat dist/SHA256SUMS.txt
-            echo '```'
-          } > "${NOTES_FILE}"
+          TITLE=$(node scripts/extract-changelog.mjs --title-only)
+          node scripts/extract-changelog.mjs --out "${NOTES_FILE}"
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "${TITLE}" --notes-file "${NOTES_FILE}"
             gh release upload "${TAG}" \
               "dist/SFM-${VER}.zip" \
               "dist/SFM-${VER}.sh" \
@@ -84,6 +74,6 @@ jobs:
               "dist/SFM-${VER}.zip" \
               "dist/SFM-${VER}.sh" \
               "dist/SHA256SUMS.txt" \
-              --title "SFM ${VER}" \
+              --title "${TITLE}" \
               --notes-file "${NOTES_FILE}"
           fi

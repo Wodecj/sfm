@@ -65,14 +65,18 @@ function isExecutableEntry(rel) {
 }
 
 function renderModuleProp(meta) {
-  return [
+  const lines = [
     `id=${meta.moduleId}`,
     `name=${meta.moduleName}`,
     `version=${meta.version}`,
     `versionCode=${meta.versionCode}`,
     `author=${meta.author}`,
     `description=${meta.description}`,
-  ].join('\n') + '\n';
+  ];
+  if (meta.updateJson) {
+    lines.push(`updateJson=${meta.updateJson}`);
+  }
+  return lines.join('\n') + '\n';
 }
 
 async function main() {

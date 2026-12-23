@@ -1,0 +1,48 @@
+# 更新日志（Changelog）
+
+## [v20261223.2] - 支持 Magisk / KernelSU 在线更新与自动发布说明
+
+- **Magisk / KernelSU / APatch 在线更新支持**：在 `module.prop` 中新增 `updateJson`，并在仓库根目录提供 [update.json](https://raw.githubusercontent.com/Wodecj/sfm/main/update.json)。刷入本版后，后续有新版本时模块管理器会自动显示「更新」按钮，支持一键在线下载更新并预览更新日志。
+- **GitHub Actions 自动生成详细 Release 说明**：新增 `CHANGELOG.md` 与 `scripts/extract-changelog.mjs`，每次推送版本 Tag 时自动提取对应版本更新日志、合并更新指南与 `SHA256SUMS.txt` 发布到 GitHub Releases。
+- **完整包含 P0 + P1 全部改进**：内置 P0 规则源/脚本/面板修复与 P1 后端安全加固、崩溃修复、降耗电和跨端背景同步，可直接一步覆盖刷入升级。
+
+## [v20261223.1] - P1 后端安全、稳定性与低耗电修复版
+
+- **安全加固**：
+  - 修复 `WebController` 漏传 `bindHost` 导致实际监听 `0.0.0.0` / `::` 的漏洞，现严格绑定 `config.yaml` 中的 `bindHost`（默认 `127.0.0.1`），并加固 `Host` 头解析。
+  - 收紧 CORS 策略，仅放行本机回环或同源地址，阻断外部网页跨站操控面板。
+  - 移除后端启动核心时硬编码的 `chmod 7777`，改为 `chmod 0755`。
+  - `/api/maho` 新增 `defaultPassword` 标记；口令仍为默认 `node` 时面板顶部弹出安全提醒。
+- **后端 Bug 修复**：
+  - 修复 TUN 热点模式（`apMode`）下 `/data/misc/net/rt_tables` 监听路径参数写反、`_4()` 漏传网卡名与初始 `lookup -1` 问题。
+  - 修复 `/dev/net/tun` 软链判断条件写反。
+  - 修复删除 DNS 服务器时 `n.fallback_rules` 触发 `ReferenceError`、清空 FakeIP `inet6_range` 时 `tempObj` 未定义崩溃。
+  - 修复 `OutputSingBoxConfig` 中 `ip_rules` 覆盖 `rules` 与 `fakeip` 数组过滤失效、Geo 更新 `n > 0` 未等待 `Promise.all`、TProxy 无限递归、启动无退避死循环及负数/`NaN` 路由 `:id` 越界。
+  - 同步更新后端内置默认模板的 11 条规则集为 `MetaCubeX/meta-rules-dat`（SRS v2）及非免流默认模式。
+- **后台降耗电与瘦身**：
+  - 零子进程 `/proc/<pid>/stat`（3 秒）替代每秒 `execSync ps`；零子进程 `os.networkInterfaces()`（2 秒）替代每 500ms `execSync ip address`；子进程 `close` 事件替代 100ms 看门狗轮询；`AppLabelCache` 异步化（15 秒）并补齐路径引号。
+  - 剥离无源码文本的内联 sourcemap，`sfm/bundle` 从 2249 KiB 瘦身至 1115 KiB。
+- **跨端背景同步**：新增鉴权接口 `GET/PUT/DELETE /api/maho/background`（保存在 `/data/adb/sfm/src/maho-bg/`，覆盖升级自动保留），App、KernelSU/APatch WebUI 与浏览器登录后自动同步背景。
+
+## [v20261223] - P0 工程化与基础修复版
+
+- **规则源与默认配置修复**：`baseConfig.yaml` 全部 11 条远程规则集统一升级为 `MetaCubeX/meta-rules-dat`（SRS v2），清理 3 个未引用的 Bilibili `.srs`；默认模式改为 `规则模式-我不免流-FakeIP`，`outbound-unknown` 默认走 `本机直连`。
+- **安装与启动脚本修复**：修复 `customize.sh` 无效 `goto`、未定义 `${BUSYBOX}`、无参 `kill_node`、缺失 `modulePath`，去掉暴力 `pm clear` 清除 KernelSU / APatch 管理器数据；`service.sh` 同步 R1 依赖检查、自动创建日志目录、去除 bashism；移除递归 `7777` 权限。
+- **面板与自定义背景优化**：修复 `refresh()` 逻辑 Bug，IndexedDB 改存 `Blob` + `ObjectURL`（兼容旧 Base64），支持 `createImageBitmap` 与 WebP→JPEG 回退，增加卡片毛玻璃；修复 `Initialization.js` 未知 WebView UA 白屏；合并为单步面板升级脚本。
+- **项目工程化**：全部源码、配置、测试与 GitHub Actions CI/Release 流水线纳入 Git 管理。
+
+## [v20261222.1] - 全屏背景版
+
+- 新增自定义背景默认「裁剪铺满」、双指缩放、拖动裁剪与横竖屏自适应。
+
+## [v20261222] - 自定义背景版
+
+- 面板新增「背景」入口，支持海洋/森林/晚霞预设与本地图片导入、遮罩与卡片不透明度调节。
+
+## [v202408160739.1] - 修复版 R1
+
+- 修正 `customize.sh` 启动模式与 Termux 依赖包检查，增加 `[SFM-DIAG]` 诊断提示。
+
+## [v202408160739] - 原版
+
+- 保存 Puer_Nya 原版 `202408160739` 模块包。

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readZip } from '../scripts/zip-utils.mjs';
+import { extractChangelogSection } from '../scripts/extract-changelog.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -15,6 +16,17 @@ test('version.json has valid release metadata', () => {
   assert.equal(meta.moduleId, 'SingBox_For_Magisk');
   assert.equal(meta.basePackage.sha256.length, 64);
   assert.ok(Array.isArray(meta.knownPanelHashes) && meta.knownPanelHashes.length >= 3);
+
+  // update.json and CHANGELOG.md must stay in sync with version.json
+  const upd = JSON.parse(fs.readFileSync(path.join(ROOT, 'update.json'), 'utf8'));
+  assert.equal(upd.version, `v${meta.version}`);
+  assert.equal(upd.versionCode, meta.versionCode);
+  assert.equal(upd.zipUrl, `https://github.com/Wodecj/sfm/releases/download/v${meta.version}/SFM-${meta.version}.zip`);
+  assert.match(upd.changelog, /^https:\/\/raw\.githubusercontent\.com\/Wodecj\/sfm\/main\/CHANGELOG\.md$/);
+
+  const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
+  const sec = extractChangelogSection(changelog, meta.version);
+  assert.ok(sec.body.length > 20, 'current version changelog section must be populated');
 });
 
 test('customize.sh fixes all P0 shell bugs and drops 7777 permissions', () => {
@@ -77,6 +89,9 @@ test('built ZIP archive (if present in dist/) has clean entries, UTF-8 names, an
   const prop = entries.get('module.prop').data.toString('utf8');
   assert.match(prop, new RegExp(`^version=${meta.version.replace('.', '\\.')}$`, 'm'));
   assert.match(prop, new RegExp(`^versionCode=${meta.versionCode}$`, 'm'));
+  if (meta.updateJson) {
+    assert.match(prop, new RegExp(`^updateJson=${meta.updateJson.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
+  }
 
   for (const [name, e] of entries) {
     assert.notEqual(e.mode & 0o7777, 0o7777, `${name} must not have 7777 permissions`);

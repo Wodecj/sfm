@@ -1,11 +1,12 @@
 {
-  "version": "20261223.1",
-  "versionCode": 10,
+  "version": "20261223.2",
+  "versionCode": 11,
   "channel": "P1",
   "moduleId": "SingBox_For_Magisk",
   "moduleName": "神秘啊神秘",
   "author": "Puer_Nya (Community Maintained by Wodecj)",
   "description": "借助魔法的力量使用 sing-box 进行代理",
+  "updateJson": "https://raw.githubusercontent.com/Wodecj/sfm/main/update.json",
   "basePackage": {
     "filename": "SFM-202408160739.zip",
     "url": "https://github.com/Wodecj/sfm/releases/download/v202408160739/SFM-202408160739.zip",
