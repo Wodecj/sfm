@@ -61,6 +61,13 @@ func migrateLegacyRuleSetURL(raw string) string {
 // CompileToSingBox114 compiles SFM's panel/baseConfig.yaml model into
 // clean, deprecation-free official SagerNet/sing-box 1.14+ JSON.
 func CompileToSingBox114(rawConfig map[string]any, baseDir string, platform string) map[string]any {
+	compiled, _ := CompileToSingBox114WithMeta(rawConfig, baseDir, platform)
+	return compiled
+}
+
+// CompileToSingBox114WithMeta compiles baseConfig.yaml into official sing-box 1.14+ JSON
+// and also returns the expanded node tag list per provider name (used by ClashCompatProxy).
+func CompileToSingBox114WithMeta(rawConfig map[string]any, baseDir string, platform string) (map[string]any, map[string][]string) {
 	cfg := deepCloneMap(rawConfig)
 
 	isIPLiteral := func(s string) bool {
@@ -895,5 +902,14 @@ func CompileToSingBox114(rawConfig map[string]any, baseDir string, platform stri
 
 	delete(cfg, "packages_list")
 	delete(cfg, "rule_providers")
-	return cfg
+
+	provTagLists := make(map[string][]string, len(providerNodesMap))
+	for provName, nodes := range providerNodesMap {
+		tags := make([]string, 0, len(nodes))
+		for _, n := range nodes {
+			tags = append(tags, n.Tag)
+		}
+		provTagLists[provName] = tags
+	}
+	return cfg, provTagLists
 }

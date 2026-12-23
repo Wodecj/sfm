@@ -1,5 +1,12 @@
 # 更新日志（Changelog）
 
+## [v20261223.8] - 修复点击「操作核心」白屏（内置 Clash API 1.14 兼容代理层）
+
+- **彻底修复点击「操作核心」页面白屏问题**：
+  - 根因定位：面板进入「操作核心」时会请求原 PuerNya 魔改内核独有的 Clash API 接口 `/providers/proxies`（以及「DNS 规则 / 路由规则」页的 `/rules`），而官方 `SagerNet/sing-box v1.14.10` 对这些非标准路径返回 `404`；同时旧 `/api/proxies` 在部分选择器无显式 `outbounds` 时返回 `null` 导致前端读取 `.length` 异常，触发 Vue `<Suspense>` 白屏。
+  - **新增内置 Clash API 1.14 兼容代理层（`daemon/clash_proxy.go`）**：`sfm-daemon` 启动核心时自动在原 Clash API 端口（默认 `127.0.0.1:9909`）承载轻量 HTTP/WebSocket 兼容代理，所有标准接口（`/proxies`、`/connections` WebSocket、`/traffic`、`/group/*/delay`、`/ui`）透明直通官方 `sing-box 1.14`，并实时补齐 `/providers/proxies`、`/providers/proxies/:name/healthcheck`（并发真测速）、`/rules` 与 `/configs` `modes` 列表。
+  - **加固 `/api/proxies` 返回结构**：保证所有 `selector`/`urltest` 均返回非空数组 `outbounds` 且过滤无效标签，避免前端 `fp()` 抛空指针。
+
 ## [v20261223.7] - 修复开源配套 App 启动闪退（DecorView 未初始化空指针）
 
 - **修复新版开源「神秘」App 在 Android 11–16 真机启动瞬间闪退**：

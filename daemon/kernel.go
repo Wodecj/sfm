@@ -23,6 +23,7 @@ type KernelController struct {
 	mu          sync.Mutex
 	rt          KernelRuntime
 	cmd         *exec.Cmd
+	clashProxy  *ClashCompatProxy
 	guardActive bool
 	guardBusy   bool
 	stopCPU      chan struct{}
@@ -143,6 +144,11 @@ func (k *KernelController) detectInboundMode(compiled map[string]any) detectedIn
 }
 
 func (k *KernelController) GenerateBoxJSON() (map[string]any, error) {
+	compiled, _, err := k.generateBoxJSONWithMeta("")
+	return compiled, err
+}
+
+func (k *KernelController) generateBoxJSONWithMeta(internalClashAddr string) (map[string]any, map[string][]string, error) {
 	k.app.logInfo("开始生成核心工作配置")
 	k.app.mu.RLock()
 	raw := deepCloneMap(k.app.baseCfg)
@@ -160,7 +166,7 @@ func (k *KernelController) GenerateBoxJSON() (map[string]any, error) {
 		}
 	}
 
-	compiled := CompileToSingBox114(raw, k.app.baseDir, k.app.platform)
+	compiled, providerNodes := CompileToSingBox114WithMeta(raw, k.app.baseDir, k.app.platform)
 
 	// Extract clash_api info for panel
 	port, secret, sni := "9909", "", ""
@@ -183,15 +189,18 @@ func (k *KernelController) GenerateBoxJSON() (map[string]any, error) {
 				tlsOn, _ = t["enabled"].(bool)
 				sni, _ = t["server_name"].(string)
 			}
+			if internalClashAddr != "" && !tlsOn {
+				ca["external_controller"] = internalClashAddr
+			}
 		}
 	}
 
 	data, err := json.MarshalIndent(compiled, "", "  ")
 	if err != nil {
-		return nil, fmt.Errorf("模块工作配置序列化失败：%w", err)
+		return nil, nil, fmt.Errorf("模块工作配置序列化失败：%w", err)
 	}
 	if err := writeFileAtomic(k.app.pathBoxJSON(), data, 0o644); err != nil {
-		return nil, fmt.Errorf("模块工作配置写入失败：%w", err)
+		return nil, nil, fmt.Errorf("模块工作配置写入失败：%w", err)
 	}
 
 	k.mu.Lock()
@@ -203,7 +212,7 @@ func (k *KernelController) GenerateBoxJSON() (map[string]any, error) {
 	k.mu.Unlock()
 
 	k.app.logInfo("核心工作配置生成完毕")
-	return compiled, nil
+	return compiled, providerNodes, nil
 }
 
 func (k *KernelController) swapNewSingBox() {
@@ -248,9 +257,24 @@ func (k *KernelController) ensureDevTun() {
 	}
 }
 
+func (k *KernelController) stopClashProxy() {
+	k.mu.Lock()
+	cp := k.clashProxy
+	k.clashProxy = nil
+	k.mu.Unlock()
+	if cp != nil {
+		cp.Close()
+	}
+}
+
 func (k *KernelController) startInner() error {
 	k.swapNewSingBox()
-	compiled, err := k.GenerateBoxJSON()
+	k.stopClashProxy()
+
+	// Allocate an internal loopback port for sing-box's native Clash API so sfm-daemon
+	// can front it on the panel-visible Clash port with PuerNya compatibility endpoints.
+	internalClashAddr, _ := allocFreeLoopbackAddr()
+	compiled, providerNodes, err := k.generateBoxJSONWithMeta(internalClashAddr)
 	if err != nil {
 		return err
 	}
@@ -267,10 +291,38 @@ func (k *KernelController) startInner() error {
 	}
 	k.backupBoxLog(compiled)
 
+	// Start Clash API compatibility proxy on bindHost:clashPort -> internalClashAddr
+	k.app.mu.RLock()
+	bindHost := k.app.cfg.BindHost
+	k.app.mu.RUnlock()
+	if bindHost == "" {
+		bindHost = "127.0.0.1"
+	}
+	k.mu.Lock()
+	clashPort := k.rt.ClashPort
+	clashSec := k.rt.ClashSec
+	clashTLS := k.rt.ClashTLS
+	k.mu.Unlock()
+	if internalClashAddr != "" && !clashTLS && clashPort != "" {
+		listenAddr := net.JoinHostPort(bindHost, clashPort)
+		if cp, err := StartClashCompatProxy(listenAddr, internalClashAddr, clashSec, k.app, providerNodes, compiled); err == nil {
+			k.mu.Lock()
+			k.clashProxy = cp
+			k.mu.Unlock()
+		} else {
+			k.app.logWarn("Clash API 兼容代理启动失败，回退直连核心端口：" + err.Error())
+			compiled, _, err = k.generateBoxJSONWithMeta("")
+			if err != nil {
+				return err
+			}
+		}
+	}
+
 	cmd := exec.Command(sb, "run", "--disable-color", "-D", k.app.baseDir, "-c", "box.json")
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
+		k.stopClashProxy()
 		return fmt.Errorf("核心启动失败：%w", err)
 	}
 
@@ -353,6 +405,7 @@ func (k *KernelController) startInner() error {
 
 func (k *KernelController) onProcessExit(c *exec.Cmd) {
 	k.stopCPUMonitor()
+	k.stopClashProxy()
 
 	k.mu.Lock()
 	if k.cmd != c {

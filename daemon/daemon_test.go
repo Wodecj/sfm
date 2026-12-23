@@ -324,4 +324,114 @@ func TestHTTPAPIEndpointsSecurityAndCRUD(t *testing.T) {
 		t.Fatalf("negative ID expected 500, got %d", res.StatusCode)
 	}
 	res.Body.Close()
+
+	// 5. /api/proxies never returns null outbounds (prevents frontend white screen on 操作核心)
+	req, _ = http.NewRequest("GET", srv.URL+"/api/proxies", nil)
+	req.Header.Set("authorization", "node")
+	res, _ = http.DefaultClient.Do(req)
+	var px map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&px)
+	res.Body.Close()
+	obs := px["outbounds"].(map[string]any)
+	for tag, v := range obs {
+		m := v.(map[string]any)
+		if m["type"] == "selector" || m["type"] == "urltest" {
+			if _, ok := m["outbounds"].([]any); !ok {
+				t.Fatalf("selector/urltest %q must have non-null outbounds array, got %T", tag, m["outbounds"])
+			}
+		}
+	}
+}
+
+func TestClashCompatProxySynthesizesProvidersAndRules(t *testing.T) {
+	tmpDir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(tmpDir, "src", "log"), 0o755)
+	_ = os.MkdirAll(filepath.Join(tmpDir, "ProxyProviders"), 0o755)
+	rawBase, _ := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "baseConfig.yaml"))
+	_ = os.WriteFile(filepath.Join(tmpDir, "src", "baseConfig.yaml"), rawBase, 0o644)
+	_ = os.WriteFile(filepath.Join(tmpDir, "ProxyProviders", "demo.json"), []byte(`{
+		"outbounds": [{"tag":"HK-01","type":"anytls","server":"hk.example.com","server_port":443,"password":"secret","tls":{"enabled":true,"server_name":"hk.example.com"}}]
+	}`), 0o644)
+
+	app := NewApp(tmpDir)
+	_ = app.LoadBaseConfig()
+	app.baseCfg["outbound_providers"] = []any{
+		map[string]any{"enabled": true, "name": "demo", "type": "remote"},
+	}
+
+	compiled, provNodes := CompileToSingBox114WithMeta(app.baseCfg, tmpDir, "linux")
+
+	// Mock official sing-box 1.14 Clash API (returns 404 for /providers/proxies and /rules!)
+	mockSingBox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/configs":
+			writeJSON(w, 200, map[string]any{"mode": "规则模式-我不免流-FakeIP"})
+		case "/proxies":
+			writeJSON(w, 200, map[string]any{"proxies": map[string]any{
+				"HK-01": map[string]any{"name": "HK-01", "type": "AnyTLS", "history": []any{map[string]any{"delay": 42}}},
+			}})
+		case "/proxies/HK-01/delay":
+			writeJSON(w, 200, map[string]any{"delay": 55})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockSingBox.Close()
+
+	listenAddr, err := allocFreeLoopbackAddr()
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstreamAddr := strings.TrimPrefix(mockSingBox.URL, "http://")
+	proxy, err := StartClashCompatProxy(listenAddr, upstreamAddr, "singBox", app, provNodes, compiled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+
+	doGet := func(p string) (*http.Response, map[string]any) {
+		req, _ := http.NewRequest("GET", "http://"+listenAddr+p, nil)
+		req.Header.Set("Authorization", "Bearer singBox")
+		req.Header.Set("Origin", "http://127.0.0.1:23333")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s failed: %v", p, err)
+		}
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		resp.Body.Close()
+		return resp, out
+	}
+
+	// 1. /configs gets modes array injected + CORS
+	resp, cfg := doGet("/configs")
+	if resp.StatusCode != 200 || resp.Header.Get("Access-Control-Allow-Origin") != "http://127.0.0.1:23333" {
+		t.Fatalf("unexpected /configs response: status=%d acao=%q", resp.StatusCode, resp.Header.Get("Access-Control-Allow-Origin"))
+	}
+	if modes, ok := cfg["modes"].([]any); !ok || len(modes) == 0 {
+		t.Fatalf("expected non-empty modes in /configs, got %+v", cfg)
+	}
+
+	// 2. /providers/proxies synthesized cleanly (no 404!)
+	resp, pp := doGet("/providers/proxies")
+	if resp.StatusCode != 200 {
+		t.Fatalf("expected 200 for /providers/proxies, got %d", resp.StatusCode)
+	}
+	provs := pp["providers"].(map[string]any)
+	demo := provs["demo"].(map[string]any)
+	if len(demo["proxies"].([]any)) != 1 {
+		t.Fatalf("expected 1 proxy in demo provider, got %+v", demo)
+	}
+
+	// 3. /providers/proxies/demo/healthcheck tests real upstream delay
+	resp, hc := doGet("/providers/proxies/demo/healthcheck")
+	if resp.StatusCode != 200 || int(hc["HK-01"].(float64)) != 55 {
+		t.Fatalf("unexpected healthcheck: status=%d body=%+v", resp.StatusCode, hc)
+	}
+
+	// 4. /rules returns both DNS and Route rules
+	resp, rl := doGet("/rules")
+	if resp.StatusCode != 200 || len(rl["rules"].([]any)) == 0 {
+		t.Fatalf("expected non-empty /rules, got status=%d body=%+v", resp.StatusCode, rl)
+	}
 }

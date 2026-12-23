@@ -442,32 +442,71 @@ func (a *App) handleCtx(w http.ResponseWriter, r *http.Request, idStr string) {
 func (a *App) handleProxies(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	outbounds := map[string]any{}
-	if obs, ok := a.baseCfg["outbounds"].([]any); ok {
-		for _, it := range obs {
-			ob, ok := it.(map[string]any)
-			if !ok {
-				continue
+	validTags := map[string]bool{}
+	rawObs, _ := a.baseCfg["outbounds"].([]any)
+	for _, it := range rawObs {
+		ob, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		if en, ok := ob["enabled"].(bool); ok && !en {
+			continue
+		}
+		typ := asStr(ob["type"])
+		tag := asStr(ob["tag"])
+		if tag == "" || typ == "dns" || typ == "block" {
+			continue
+		}
+		validTags[tag] = true
+	}
+	for _, it := range rawObs {
+		ob, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		if en, ok := ob["enabled"].(bool); ok && !en {
+			continue
+		}
+		tag := asStr(ob["tag"])
+		typ := asStr(ob["type"])
+		if !validTags[tag] {
+			continue
+		}
+		if typ == "selector" || typ == "urltest" {
+			list := []string{}
+			if arr, ok := ob["outbounds"].([]any); ok {
+				for _, x := range arr {
+					s := asStr(x)
+					if s != "" && validTags[s] {
+						list = append(list, s)
+					}
+				}
 			}
-			tag := asStr(ob["tag"])
-			typ := asStr(ob["type"])
-			if typ == "selector" || typ == "urltest" {
-				outbounds[tag] = map[string]any{
-					"type":      typ,
-					"outbounds": ob["outbounds"],
-					"loop":      ob["loop"],
-				}
-			} else {
-				outbounds[tag] = map[string]any{
-					"type": typ,
-					"loop": ob["loop"],
-				}
+			outbounds[tag] = map[string]any{
+				"type":      typ,
+				"outbounds": list,
+				"loop":      ob["loop"],
+			}
+		} else {
+			outbounds[tag] = map[string]any{
+				"type": typ,
+				"loop": ob["loop"],
 			}
 		}
 	}
 	providers := []string{}
 	for _, it := range a.getProvidersSliceReadOnly() {
 		if m, ok := it.(map[string]any); ok {
-			providers = append(providers, asStr(m["name"]))
+			if en, ok := m["enabled"].(bool); ok && !en {
+				continue
+			}
+			name := asStr(m["name"])
+			if name == "" {
+				name = asStr(m["tag"])
+			}
+			if name != "" {
+				providers = append(providers, name)
+			}
 		}
 	}
 	a.mu.RUnlock()
