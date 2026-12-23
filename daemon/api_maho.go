@@ -88,18 +88,26 @@ func (a *App) handleMaho(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
 		cfg := a.cfg
 		a.mu.RUnlock()
+		modVer, modCode := a.detectModuleVersion()
+		panelVer := a.detectPanelVersion()
+		coreVer := a.detectCoreVersion()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"platform":         a.platform,
-			"apMode":           cfg.APMode,
-			"startWithSingBox": cfg.StartWithSingBox,
-			"bindHost":         cfg.BindHost,
-			"authorizationKey": cfg.AuthorizationKey,
-			"autoDownSub":      cfg.AutoDownSub,
-			"autoDownGeo":      cfg.AutoDownGeo,
-			"ipv6":             cfg.IPv6,
-			"immediateProtect": cfg.ImmediateProtect,
-			"version":          Version,
-			"defaultPassword":  cfg.AuthorizationKey == "node",
+			"platform":          a.platform,
+			"apMode":            cfg.APMode,
+			"startWithSingBox":  cfg.StartWithSingBox,
+			"bindHost":          cfg.BindHost,
+			"authorizationKey":  cfg.AuthorizationKey,
+			"autoDownSub":       cfg.AutoDownSub,
+			"autoDownGeo":       cfg.AutoDownGeo,
+			"ipv6":              cfg.IPv6,
+			"immediateProtect":  cfg.ImmediateProtect,
+			"version":           Version,
+			"moduleVersion":     modVer,
+			"moduleVersionCode": modCode,
+			"daemonVersion":     Version,
+			"panelVersion":      panelVer,
+			"coreVersion":       coreVer,
+			"defaultPassword":   cfg.AuthorizationKey == "node",
 		})
 	case http.MethodPut:
 		// Create sanitized sharedBaseConfig.yaml

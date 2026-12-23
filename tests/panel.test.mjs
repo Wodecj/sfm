@@ -24,6 +24,15 @@ test('panel/index.html inline script parses cleanly and fixes refresh() + Blob s
   assert.match(m[1], /getBlobUrl/);
   assert.match(m[1], /if\(!gesture\|\|!current\)/);
   assert.doesNotMatch(html, /#app>:is\(\.outside,\.auth\)[^}]*backdrop-filter/, 'cards must stay crystal-clear without forced blur');
+
+  // Verify panel version meta matches version.json and displays module/panel/core versions
+  const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8'));
+  const pv = html.match(/<meta\s+name="sfm-panel-version"\s+content="([^"]+)">/);
+  assert.ok(pv, 'sfm-panel-version meta tag must exist');
+  assert.equal(pv[1], meta.version, 'sfm-panel-version must match version.json');
+  assert.match(m[1], /moduleVersion/);
+  assert.match(m[1], /coreVersion/);
+  assert.match(m[1], /panelVersion/);
 });
 
 test('panel/Initialization.js handles modern, unknown WebView, old, and IE UAs safely', () => {

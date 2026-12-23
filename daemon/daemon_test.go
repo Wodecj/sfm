@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -541,5 +543,62 @@ func TestClashCompatProxyAutoHealthcheckOnStartup(t *testing.T) {
 	hk := out["proxies"].(map[string]any)["HK-Auto"].(map[string]any)
 	if len(hk["history"].([]any)) == 0 {
 		t.Fatalf("expected GET /proxies to return tested history on first call, got %+v", hk)
+	}
+}
+
+func TestVersionDetectionModulePanelCore(t *testing.T) {
+	if got := parseSingBoxVersionOutput("sing-box version 1.14.10\n\nEnvironment: go1.26.12\n"); got != "1.14.10" {
+		t.Fatalf("parseSingBoxVersionOutput mismatch: got %q", got)
+	}
+	if got := parseSingBoxVersionOutput("sing-box version 1.10.0-alpha.20-PuerNya\n"); got != "1.10.0-alpha.20-PuerNya" {
+		t.Fatalf("parseSingBoxVersionOutput fork mismatch: got %q", got)
+	}
+
+	root := t.TempDir()
+	baseDir := filepath.Join(root, "sfm")
+	_ = os.MkdirAll(filepath.Join(baseDir, "src", "maho"), 0o755)
+	_ = os.MkdirAll(filepath.Join(baseDir, "src", "log"), 0o755)
+	_ = os.WriteFile(filepath.Join(root, "module.prop"), []byte("id=SingBox_For_Magisk\nversion=20261223.99\nversionCode=99\n"), 0o644)
+
+	var gzBuf bytes.Buffer
+	gw := gzip.NewWriter(&gzBuf)
+	_, _ = gw.Write([]byte(`<!DOCTYPE html><html><head><meta name="sfm-panel-version" content="20261223.88"></head></html>`))
+	_ = gw.Close()
+	_ = os.WriteFile(filepath.Join(baseDir, "src", "maho", "index.html.gz"), gzBuf.Bytes(), 0o644)
+
+	// Fake singBox binary outputting official sing-box version line (Unix CI)
+	expectCore := ""
+	if runtime.GOOS != "windows" {
+		sbPath := filepath.Join(baseDir, "singBox")
+		_ = os.WriteFile(sbPath, []byte("#!/bin/sh\necho 'sing-box version 1.14.10'\n"), 0o755)
+		expectCore = "1.14.10"
+	}
+
+	app := NewApp(baseDir)
+	_ = app.LoadConfig()
+	srv := httptest.NewServer(app.Handler())
+	defer srv.Close()
+
+	req, _ := http.NewRequest("GET", srv.URL+"/api/maho", nil)
+	req.Header.Set("authorization", "node")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("GET /api/maho failed: err=%v status=%d", err, res.StatusCode)
+	}
+	var info map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&info)
+	res.Body.Close()
+
+	if info["moduleVersion"] != "20261223.99" || info["moduleVersionCode"] != "99" {
+		t.Fatalf("unexpected moduleVersion: %+v", info)
+	}
+	if info["panelVersion"] != "20261223.88" {
+		t.Fatalf("unexpected panelVersion: %+v", info)
+	}
+	if info["coreVersion"] != expectCore {
+		t.Fatalf("unexpected coreVersion: got %v want %q", info["coreVersion"], expectCore)
+	}
+	if info["daemonVersion"] != Version {
+		t.Fatalf("unexpected daemonVersion: %+v", info)
 	}
 }

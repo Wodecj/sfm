@@ -85,9 +85,12 @@ type App struct {
 	kernelMu sync.Mutex
 	kernel   *KernelController
 
-	subCancel    chan struct{}
-	reloadMu     sync.Mutex
-	reloadTimer  *time.Timer
+	subCancel   chan struct{}
+	reloadMu    sync.Mutex
+	reloadTimer *time.Timer
+
+	verMu    sync.Mutex
+	verCache versionCache
 }
 
 func detectPlatform() string {

@@ -12,6 +12,7 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="application-name" content="神秘面板">
+    <meta name="sfm-panel-version" content="20261223.16">
     <meta name="description" content="神秘啊神秘~">
     <meta name="apple-mobile-web-app-status-bar-style" content="#000000" media="(prefers-color-scheme: light)"/>
     <meta name="apple-mobile-web-app-status-bar-style" content="#ffffff" media="(prefers-color-scheme: dark)"/>
@@ -45,6 +46,11 @@ html.sfm-themed #app :is(select,textarea,input[type=text]){color:var(--sfm-ink)}
 html.sfm-themed #app .inside select option{background:rgb(var(--sfm-base))}
 #sfm-sec-warn{position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:10px;max-width:min(94vw,520px);padding:10px 14px;border-radius:14px;background:#7c2d12f2;color:#fff7ed;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px #00000040}
 #sfm-sec-warn button{flex:none;border:0;border-radius:8px;padding:4px 10px;background:#ffffff24;color:#fff;font:600 12px/1.2 system-ui,sans-serif;cursor:pointer}
+#sfm-versions{grid-column:1 / -1;width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 14px;margin-top:2px;padding:8px 4px 0;border-top:1px solid var(--main-color-33);font:500 12px/1.45 system-ui,sans-serif;color:var(--main-color);user-select:text}
+#sfm-versions .sfm-v-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#sfm-versions .sfm-v-k{opacity:.8}
+#sfm-versions .sfm-v-v{font-weight:700;font-variant-numeric:tabular-nums;color:var(--sfm-ink,var(--main-color))}
+#sfm-versions.in-settings{margin:4px 0 6px;padding:8px 8px 2px}
 @media(prefers-color-scheme:dark){html.sfm-themed{--sfm-ink:#eff6ff;--sfm-base:14,24,35;--main-color:var(--sfm-light);--focus-color:#ffa8c6;--main-color-aa:#97c2d524;--focus-color-aa:#fad1e126}}
 </style>
 <script>
@@ -127,21 +133,57 @@ async function pushServerBg(val){
   return res.ok;
  }catch{return false}
 }
-async function checkDefaultPassword(){
+const localPanelVer=(doc.querySelector('meta[name="sfm-panel-version"]')?.content||'').trim();
+const verBar=doc.createElement('div');
+verBar.id='sfm-versions';verBar.setAttribute('aria-label','版本信息');
+let mahoInfo=null,mahoKey='',mahoLoading=false;
+function formatCoreVer(v){
+ const s=String(v||'').trim();
+ if(!s)return'未知';
+ return/^sing-box/i.test(s)?s:'sing-box '+s;
+}
+function renderVersions(info){
+ const modVer=String(info?.moduleVersion||info?.version||'').trim()||'未知';
+ const panelVer=localPanelVer||String(info?.panelVersion||'').trim()||'未知';
+ const coreVer=formatCoreVer(info?.coreVersion);
+ const modTip=[];
+ if(info?.moduleVersionCode)modTip.push('versionCode: '+info.moduleVersionCode);
+ if(info?.daemonVersion&&info.daemonVersion!==modVer)modTip.push('守护进程: '+info.daemonVersion);
+ const rows=[
+  ['模块',modVer,modTip.join(' · ')],
+  ['面板',panelVer,''],
+  ['核心',coreVer,'']
+ ];
+ verBar.textContent='';
+ for(const [k,v,tip] of rows){
+  const item=doc.createElement('span');item.className='sfm-v-item';
+  if(tip)item.title=tip;
+  const lk=doc.createElement('span');lk.className='sfm-v-k';lk.textContent=k;
+  const lv=doc.createElement('span');lv.className='sfm-v-v';lv.textContent=v;
+  item.append(lk,lv);verBar.append(item);
+ }
+}
+renderVersions(null);
+async function fetchMahoInfo(){
  const key=getAuthKey();if(!key)return;
+ if(mahoLoading||(mahoInfo&&mahoKey===key))return;
+ mahoLoading=true;
  try{
-  if(sessionStorage.getItem('sfm.secWarnDismissed')==='1')return;
   const res=await fetch('/api/maho',{headers:{authorization:key}});
   if(!res.ok)return;
   const info=await res.json();
-  if(info&&(info.defaultPassword===true||info.authorizationKey==='node')){
-   if(doc.getElementById('sfm-sec-warn'))return;
-   const bar=doc.createElement('div');bar.id='sfm-sec-warn';bar.setAttribute('role','alert');
-   bar.innerHTML='<span>安全提示：当前仍在使用默认口令 <b>node</b>，请尽快在「模块设置」中修改口令。</span><button type="button">知道了</button>';
-   bar.querySelector('button').onclick=()=>{try{sessionStorage.setItem('sfm.secWarnDismissed','1')}catch{}bar.remove()};
-   doc.body.append(bar);
+  if(!info)return;
+  mahoInfo=info;mahoKey=key;
+  renderVersions(info);
+  if(sessionStorage.getItem('sfm.secWarnDismissed')!=='1'&&(info.defaultPassword===true||info.authorizationKey==='node')){
+   if(!doc.getElementById('sfm-sec-warn')){
+    const bar=doc.createElement('div');bar.id='sfm-sec-warn';bar.setAttribute('role','alert');
+    bar.innerHTML='<span>安全提示：当前仍在使用默认口令 <b>node</b>，请尽快在「模块设置」中修改口令。</span><button type="button">知道了</button>';
+    bar.querySelector('button').onclick=()=>{try{sessionStorage.setItem('sfm.secWarnDismissed','1')}catch{}bar.remove()};
+    doc.body.append(bar);
+   }
   }
- }catch{}
+ }catch{}finally{mahoLoading=false}
 }
 const blobUrls=new Map();
 function hasCustomImage(p){return Boolean(p&&(p.blob||p.image))}
@@ -227,7 +269,7 @@ async function init(){
    if(!draft)render(saved);
   }
  });
- checkDefaultPassword();
+ fetchMahoInfo();
 }
 function geom(a,w,h) {
  const s=Math.max(w/a.w,h/a.h)*a.z;
@@ -407,12 +449,30 @@ open.onclick=async e=>{
 };
 function mount(){
  const slot=app.querySelector('.outside>.setting, #clash_outside .footbar, .auth') || (app.querySelector('.inner>.list') && app.querySelector('.outside>.footbar'));
- if(!slot||slot.contains(open))return;
- if(slot.matches('.auth'))slot.append(open);
- else if(slot.matches('.setting'))slot.prepend(open);
- else slot.insertBefore(open,slot.querySelector(':scope>button:last-of-type')||null);
+ if(slot&&!slot.contains(open)){
+  if(slot.matches('.auth'))slot.append(open);
+  else if(slot.matches('.setting'))slot.prepend(open);
+  else slot.insertBefore(open,slot.querySelector(':scope>button:last-of-type')||null);
+ }
+ const homeCard=app.querySelector('.outside>.controller')?.closest('.outside');
+ if(homeCard){
+  verBar.classList.remove('in-settings');
+  if(!homeCard.contains(verBar))homeCard.append(verBar);
+  fetchMahoInfo();
+ }else{
+  const titleEl=app.querySelector('.outside>.otitle');
+  const titleTxt=titleEl?.textContent?.trim();
+  if(titleEl&&(titleTxt==='设置'||titleTxt==='模块设置')){
+   const card=titleEl.closest('.outside');
+   if(card&&!card.contains(verBar)){
+    verBar.classList.add('in-settings');
+    card.insertBefore(verBar,card.querySelector(':scope>.footbar')||null);
+   }
+   fetchMahoInfo();
+  }
+ }
 }
-const ob=new MutationObserver(()=>{if(!open.isConnected)mount()});
+const ob=new MutationObserver(()=>{if(!open.isConnected||!verBar.isConnected)mount()});
 ob.observe(app,{subtree:true,childList:true});mount();
 function refresh(){if(view)stagePaint();else if(draft)update();else render(saved)}
 window.addEventListener('resize',refresh);dark.addEventListener('change',refresh);
