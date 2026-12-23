@@ -1,7 +1,7 @@
 {
-  "version": "20261223.4",
-  "versionCode": 13,
-  "channel": "P2-3",
+  "version": "20261223.5",
+  "versionCode": 14,
+  "channel": "P2-2",
   "moduleId": "SingBox_For_Magisk",
   "moduleName": "神秘啊神秘",
   "author": "Puer_Nya (Community Maintained by Wodecj)",
@@ -19,7 +19,8 @@
     "sha256": "f0ba978bec169b8b1672c5c184915cf56de5f74507198c539866fe85048f0386",
     "binaryPath": "sing-box-1.14.10-android-arm64/sing-box"
   },
-  "patchBackend": true,
+  "useGoDaemon": true,
+  "patchBackend": false,
   "removeLegacyUnusedSrs": [
     "sfm/RuleProviders/哔哩哔哩-域名.srs",
     "sfm/RuleProviders/哔哩哔哩2-域名.srs",

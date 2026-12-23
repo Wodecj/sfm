@@ -29,7 +29,7 @@ test('version.json has valid release metadata', () => {
   assert.ok(sec.body.length > 20, 'current version changelog section must be populated');
 });
 
-test('customize.sh fixes all P0 shell bugs and drops 7777 permissions', () => {
+test('customize.sh is de-Termuxified, fixes P0 bugs, and drops 7777 permissions', () => {
   const sh = fs.readFileSync(path.join(ROOT, 'module/customize.sh'), 'utf8');
   assert.doesNotMatch(sh, /\r\n/, 'customize.sh must use LF line endings');
   assert.doesNotMatch(sh, /\bgoto\b/, 'customize.sh must not use invalid POSIX goto');
@@ -37,19 +37,28 @@ test('customize.sh fixes all P0 shell bugs and drops 7777 permissions', () => {
   assert.doesNotMatch(sh, /\$\{BUSYBOX\}/, 'customize.sh must use BOXPATH instead of undefined BUSYBOX');
   assert.doesNotMatch(sh, /pm clear me\.weishu\.kernelsu/, 'must not wipe KernelSU manager data');
   assert.doesNotMatch(sh, /pm clear me\.bmax\.apatch/, 'must not wipe APatch manager data');
+  assert.doesNotMatch(sh, /com\.termux/, 'customize.sh must not depend on Termux');
+  assert.doesNotMatch(sh, /\bdpkg\b/, 'customize.sh must not invoke dpkg');
+  assert.doesNotMatch(sh, /\/usr\/bin\/aapt|\baapt\s+v\b/, 'customize.sh must not invoke external aapt');
+  assert.match(sh, /sfm-daemon/, 'customize.sh must verify and run pure-Go sfm-daemon');
+  assert.match(sh, /--gen-labels/, 'customize.sh must generate appLabels via sfm-daemon');
   assert.match(sh, /modulePath/, 'must persist modulePath for future incremental updates');
+  assert.match(sh, /set_perm "\$\{DATADIR\}\/sfm-daemon" 0 0 0755/, 'sfm-daemon should be 0755');
   assert.match(sh, /set_perm "\$\{DATADIR\}\/src\/config\.yaml" 0 0 0600/, 'config.yaml should be 0600');
   assert.match(sh, /grep -Eq "\^\$1\[\[:space:\]\]"/, 'must match exact Android package name');
 });
 
-test('service.sh syncs R1 checks, ensures LOGDIR, and drops bashisms', () => {
+test('service.sh is de-Termuxified, ensures LOGDIR, and launches sfm-daemon', () => {
   const sh = fs.readFileSync(path.join(ROOT, 'module/service.sh'), 'utf8');
   assert.doesNotMatch(sh, /\r\n/, 'service.sh must use LF line endings');
   assert.doesNotMatch(sh, /(?:^|[;\s])\[\[\s/, 'service.sh must avoid [[ bashism under #!/bin/sh');
   assert.doesNotMatch(sh, /==/, 'service.sh must use POSIX = instead of ==');
+  assert.doesNotMatch(sh, /com\.termux/, 'service.sh must not depend on Termux');
+  assert.doesNotMatch(sh, /\bdpkg\b/, 'service.sh must not invoke dpkg');
+  assert.doesNotMatch(sh, /\baapt\b/, 'service.sh must not invoke external aapt');
+  assert.doesNotMatch(sh, /\/data\/adb\/sfm\/bundle|\$\{DATADIR\}\/bundle/, 'service.sh must not launch legacy Node bundle');
   assert.match(sh, /mkdir -p "\$\{LOGDIR\}"/, 'service.sh must ensure LOGDIR exists before redirecting stderr');
-  assert.match(sh, /nodejs\(-lts\|-current\)\?/, 'service.sh must match nodejs-lts/nodejs-current packages');
-  assert.match(sh, /grep -Eq "\^\$\{TERMUXPKGNAME\}\[\[:space:\]\]"/, 'service.sh must match exact com.termux package');
+  assert.match(sh, /DAEMON_BIN="\$\{DATADIR\}\/sfm-daemon"/, 'service.sh must launch pure-Go sfm-daemon');
 });
 
 test('baseConfig.yaml replaces dead 404/v4 rule_set URLs and uses non-free-data default', () => {
@@ -78,7 +87,17 @@ test('built ZIP archive (if present in dist/) has clean entries, UTF-8 names, an
   assert.ok(entries.has('customize.sh'));
   assert.ok(entries.has('service.sh'));
   assert.ok(entries.has('sfm/singBox'));
-  assert.ok(entries.has('sfm/bundle'));
+  if (meta.useGoDaemon) {
+    assert.ok(!entries.has('sfm/bundle'), 'legacy Node sfm/bundle must be removed in P2-2');
+    assert.ok(!entries.has('handle'), 'legacy Node handle must be removed in P2-2');
+    assert.ok(!entries.has('sfm/converter'), 'legacy Node converter must be removed in P2-2');
+    if (fs.existsSync(path.join(ROOT, 'dist', 'sfm-daemon')) || process.env.CI) {
+      assert.ok(entries.has('sfm/sfm-daemon'), 'pure-Go sfm/sfm-daemon must be bundled');
+      assert.equal(entries.get('sfm/sfm-daemon').mode & 0o777, 0o755, 'sfm-daemon must have 0755 permissions');
+    }
+  } else {
+    assert.ok(entries.has('sfm/bundle'));
+  }
   assert.ok(entries.has('sfm/src/baseConfig.yaml'));
   assert.ok(entries.has('sfm/src/maho/index.html.gz'));
   assert.ok(entries.has('sfm/src/maho/Initialization.js.gz'));

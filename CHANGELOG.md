@@ -1,5 +1,17 @@
 # 更新日志（Changelog）
 
+## [v20261223.5] - P2-2 彻底去 Termux 化：纯 Go 静态守护进程与内置 APK 标签解析
+
+- **彻底告别 Termux、`Node.js` 与 `aapt` 依赖**：
+  - 在仓库 [daemon/](https://github.com/Wodecj/sfm/tree/main/daemon) 中使用纯 Go（`CGO_ENABLED=0`，Linux/ARM64 静态二进制）重写整个后端守护进程 `sfm-daemon`，完全替代旧版 `sfm/bundle`（Node.js）、`handle` 和 `converter`。
+  - **刷入模块不再需要安装 Termux、不再需要 `pkg install nodejs aapt`**，开机自启更稳定、内存与耗电大幅降低，也不再因 Termux 升级或 `LD_LIBRARY_PATH` 报错而罢工。
+  - **纯 Go 原生 APK 应用名解析器**：直接解析 APK 内的 `AndroidManifest.xml` 与 `resources.arsc`（优先提取 `zh-CN` / 中文应用名），完全替代外部 `aapt` 工具；支持 `sfm-daemon --gen-labels` 与 30 秒轻量增量刷新。
+- **完整保留并增强全部后端能力**：
+  - 100% 兼容现有管理面板全部 `/api/*` 接口（含核心启停、订阅管理、DNS/入站/出站/路由配置、应用黑白名单与 P1 跨端背景同步 `/api/maho/background`）及预压缩 `.gz` SPA 静态资源服务。
+  - 内置官方 `sing-box v1.14.10` 标准配置编译层（自动展开 `outbound_providers`、迁移 DNS/路由 Rule Actions 与 WireGuard Endpoints，零弃用警告）以及 **AnyTLS / VLESS Reality / Hysteria2 / TUIC / WireGuard / Clash YAML / Base64** 订阅解析器。
+  - 保留全部 P1 安全与低耗电改进：严格 `bindHost` 监听、严格 CORS 与 Host 校验、零子进程 `/proc/<pid>/stat` CPU 读取、零子进程 `net.Interfaces()` TProxy 网卡监听、事件驱动核心守护（含 `SIGTERM` 优雅停止核心与清理规则），以及修复后的 Android TUN 热点模式 `rt_tables` 查表。
+- **无痛覆盖升级**：`customize.sh` 升级时会自动检测并平滑关闭旧版 Termux `node /data/adb/sfm/bundle` 进程，自动保留用户订阅、配置、规则与自定义背景。
+
 ## [v20261223.4] - P2-3 开源原生 WebView 配套 App（targetSdk=35 + 原生相册选择器）
 
 - **彻底替换老旧第三方闭源 `base.apk`（原 `targetSdk=29` 一个木函壳）**：

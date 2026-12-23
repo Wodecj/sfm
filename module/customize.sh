@@ -6,14 +6,13 @@ fi
 
 unzip -o "${ZIPFILE}" -x 'META-INF/*' -d "${MODPATH}" >&2
 set_perm_recursive "${MODPATH}" 0 0 0755 0644
-for sfm_exec in "${MODPATH}/service.sh" "${MODPATH}/post-fs-data.sh" "${MODPATH}/uninstall.sh" "${MODPATH}/keycheck"; do
+for sfm_exec in "${MODPATH}/service.sh" "${MODPATH}/post-fs-data.sh" "${MODPATH}/uninstall.sh" "${MODPATH}/keycheck" "${MODPATH}/sfm/sfm-daemon" "${MODPATH}/sfm/singBox"; do
   [ -f "$sfm_exec" ] && set_perm "$sfm_exec" 0 0 0755
 done
 
 DATADIR="/data/adb/sfm"
 TIMESTAMP=$(date "+%Y%m%d%H%M")
 PACKAGELIST="/data/system/packages.list"
-TERMUXPKGNAME="com.termux"
 BOXPATH="busybox"
 FIRSTINSTALL=1
 
@@ -43,94 +42,15 @@ sfm_pkg_installed() {
   [ -r "${PACKAGELIST}" ] && grep -Eq "^$1[[:space:]]" "${PACKAGELIST}"
 }
 
-if ! sfm_pkg_installed "${TERMUXPKGNAME}"; then
-  ui_print "*********************************************************"
-  ui_print "! 检测到未安装 termux app，请安装后再刷写本模块，3s 后为您自动跳转下载页"
-  ui_print "*********************************************************"
-  sleep 3
-  am start -a android.intent.action.VIEW -d "https://f-droid.org/repo/com.termux_118.apk" >/dev/null 2>&1 || true
-  abort
+ui_print "- [SFM-DIAG] 检查内置纯 Go 守护进程（无需 Termux / Node.js / aapt）"
+if [ ! -x "${MODPATH}/sfm/sfm-daemon" ]; then
+  abort "! 缺少 sfm-daemon 可执行文件，请重新下载完整模块包"
 fi
-
-export PATH=/data/data/com.termux/files/usr/bin:/data/data/com.termux/files/usr/bin/applets:$PATH
-export LD_LIBRARY_PATH=/data/data/com.termux/files/usr/lib
-
-# SFM dependency diagnostics (preserved & updated from R1).
-ui_print "- [SFM-DIAG] 依赖检查"
-
-sfm_error_text() {
-  # Never dump environment variables, package lists or configuration files.
-  printf '%s\n' "$1" | sed -n '1,5p' | cut -c 1-420 | while IFS= read -r sfm_line; do
-    case "$sfm_line" in
-      *://*|*[Tt][Oo][Kk][Ee][Nn]*|*[Kk][Ee][Yy]=*|*[Ss][Ee][Cc][Rr][Ee][Tt]*|*[Pp][Aa][Ss][Ss][Ww]*|*[Aa]uthorization*) ui_print "  [已省略敏感行]" ;;
-      ?*) ui_print "  $sfm_line" ;;
-    esac
-  done
-}
-
-sfm_check_tool() {
-  local sfm_tool sfm_arg sfm_path sfm_out sfm_rc sfm_retry sfm_retry_rc
-  sfm_tool="$1"
-  sfm_arg="$2"
-  sfm_path="/data/data/com.termux/files/usr/bin/$sfm_tool"
-  if [ ! -f "$sfm_path" ]; then
-    ui_print "! [SFM-DIAG] $sfm_tool 文件不存在或安装进程无法访问: $sfm_path"
-    return 1
-  fi
-  if [ ! -x "$sfm_path" ]; then
-    ui_print "! [SFM-DIAG] 无执行权限: $sfm_path"
-    return 1
-  fi
-  if sfm_out=$("$sfm_path" "$sfm_arg" 2>&1); then
-    ui_print "- [SFM-DIAG] $sfm_tool 正常"
-    sfm_error_text "$sfm_out"
-    return 0
-  else
-    sfm_rc=$?
-  fi
-  ui_print "! [SFM-DIAG] $sfm_path $sfm_arg 退出码 $sfm_rc"
-  if [ -n "$sfm_out" ]; then
-    sfm_error_text "$sfm_out"
-  else
-    ui_print "! 没有错误输出"
-  fi
-  if sfm_retry=$(unset LD_LIBRARY_PATH; "$sfm_path" "$sfm_arg" 2>&1); then
-    ui_print "! [SFM-DIAG] $sfm_tool 仅在取消 LD_LIBRARY_PATH 后成功，请检查动态库路径"
-  else
-    sfm_retry_rc=$?
-    ui_print "! [SFM-DIAG] $sfm_tool 取消 LD_LIBRARY_PATH 后仍失败，退出码 $sfm_retry_rc"
-    if [ "$sfm_out" != "$sfm_retry" ]; then
-      sfm_error_text "$sfm_retry"
-    fi
-  fi
-  return 1
-}
-
-sfm_failed=0
-if sfm_packages=$(dpkg -l 2>&1); then
-  for sfm_name in nodejs aapt; do
-    case "$sfm_name" in
-      nodejs) sfm_pat='nodejs(-lts|-current)?' ;;
-      aapt) sfm_pat='aapt' ;;
-    esac
-    if ! printf '%s\n' "$sfm_packages" | grep -Eq "^ii[[:space:]]+${sfm_pat}(:[^[:space:]]+)?[[:space:]]"; then
-      ui_print "! [SFM-DIAG] dpkg 未找到已配置的 $sfm_name 包"
-      sfm_failed=1
-    fi
-  done
+if sfm_ver=$("${MODPATH}/sfm/sfm-daemon" --version 2>&1); then
+  ui_print "- [SFM-DIAG] 内置守护进程正常: ${sfm_ver}"
 else
-  sfm_dpkg_rc=$?
-  ui_print "! [SFM-DIAG] dpkg -l 查询失败，退出码 $sfm_dpkg_rc"
-  sfm_error_text "$(printf '%s\n' "$sfm_packages" | grep -E '^(dpkg|CANNOT LINK|sh:|/[^ ]*:)' | head -n 3)"
-  sfm_failed=1
+  abort "! [SFM-DIAG] sfm-daemon 无法在当前设备运行: ${sfm_ver}"
 fi
-unset sfm_packages
-sfm_check_tool node -v || sfm_failed=1
-sfm_check_tool aapt v || sfm_failed=1
-if [ "$sfm_failed" != 0 ]; then
-  abort "! 依赖检查未通过，请查看上面的 [SFM-DIAG] 提示"
-fi
-ui_print "- [SFM-DIAG] 依赖检查通过，继续安装"
 
 DEFAULTSIGNAL=$("${BOXPATH}" timeout 0.00001s "${MODPATH}/keycheck" >/dev/null 2>&1; echo $?)
 ISOLDUI="0"
@@ -204,6 +124,10 @@ install_app() {
 
 find_maho_pids() {
   local pid cmd
+  for pid in $(pidof sfm-daemon 2>/dev/null); do
+    printf '%s\n' "$pid"
+  done
+  # Also detect legacy Termux Node.js daemon when upgrading from pre-P2-2 releases
   for pid in $(pidof node 2>/dev/null); do
     if [ -r "/proc/${pid}/cmdline" ]; then
       cmd=$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null)
@@ -216,14 +140,14 @@ find_maho_pids() {
   done
 }
 
-kill_node() {
+kill_maho() {
   local pids pid
   pids=$(find_maho_pids)
   if [ -n "$pids" ]; then
     for pid in $pids; do
       kill "$pid" 2>/dev/null || true
     done
-    sleep 1
+    sleep 2
     for pid in $pids; do
       if [ -d "/proc/${pid}" ]; then
         kill -9 "$pid" 2>/dev/null || true
@@ -238,7 +162,7 @@ is_maho_running() {
 
 start_maho() {
   "${MODPATH}/service.sh"
-  sleep 3
+  sleep 2
 
   if is_maho_running; then
     ui_print "- 神秘后端启动完成，请访问面板 http://127.0.0.1:23333 或配套 app"
@@ -250,8 +174,6 @@ start_maho() {
 key="node"
 if [ -f "${DATADIR}/src/config.yaml" ]; then
   key=$("${BOXPATH}" awk '/^[[:space:]]*authorizationKey[[:space:]]*:/ {sub(/^[^:]*:[[:space:]]*/, ""); gsub(/[\r"'\'']/, ""); print; exit}' "${DATADIR}/src/config.yaml")
-elif [ -f "${DATADIR}/src/config.hjson" ]; then
-  key=$("${BOXPATH}" awk '/authorizationKey/ {print $2; exit}' "${DATADIR}/src/config.hjson")
 fi
 [ -z "${key}" ] && key="node"
 
@@ -261,13 +183,13 @@ start_process() {
 
   if [ "${FIRSTINSTALL}" = "1" ]; then
     ui_print "- 首次安装完成，重启设备后将自动启动神秘后端"
-    kill_node
+    kill_maho
     return 0
   fi
 
   if [ -z "$(pidof singBox 2>/dev/null)" ]; then
     ui_print "- 核心未在运行，将直接更新并重启神秘后端"
-    kill_node
+    kill_maho
     start_maho
     return 0
   fi
@@ -294,13 +216,18 @@ start_process() {
 
   ui_print "- 立即更新神秘"
   if is_maho_running; then
-    curl -sS --max-time 5 "http://127.0.0.1:23333/api/kernel" \
-      -H "authorization: ${key}" \
-      -H "Content-Type: application/json" \
-      -d '{"method":"stop"}' >/dev/null 2>&1 || true
+    if command -v curl >/dev/null 2>&1; then
+      curl -sS --max-time 5 "http://127.0.0.1:23333/api/kernel" \
+        -H "authorization: ${key}" \
+        -H "Content-Type: application/json" \
+        -d '{"method":"stop"}' >/dev/null 2>&1 || true
+      sleep 1
+    fi
+    kill_maho
+  fi
+  if [ -n "$(pidof singBox 2>/dev/null)" ]; then
+    killall singBox 2>/dev/null || true
     sleep 1
-    kill_node
-  else
     killall -9 singBox 2>/dev/null || true
   fi
 
@@ -367,16 +294,12 @@ if [ -d "${DATADIR}" ]; then
   if [ -d "${BACKUP_DIR}/src/FileProviders" ]; then
     cp -rf "${BACKUP_DIR}/src/FileProviders/"* "${DATADIR}/src/FileProviders/" 2>/dev/null || true
   fi
-  for f in geosite.db geosite.db.new geoip.db geoip.db.new cache.db config.hjson baseConfig.hjson config.yaml baseConfig.yaml appLabels.json; do
+  for f in geosite.db geosite.db.new geoip.db geoip.db.new cache.db config.yaml baseConfig.yaml appLabels.json; do
     [ -f "${BACKUP_DIR}/src/${f}" ] && cp -f "${BACKUP_DIR}/src/${f}" "${DATADIR}/src/${f}"
   done
   if [ -d "${BACKUP_DIR}/src/maho-bg" ]; then
     cp -rf "${BACKUP_DIR}/src/maho-bg" "${DATADIR}/src/"
   fi
-  if [ -f "${DATADIR}/src/baseConfig.hjson" ] || [ -f "${DATADIR}/src/config.hjson" ]; then
-    node "${DATADIR}/converter"
-  fi
-  rm -rf "${DATADIR}/converter"
 else
   ui_print "- 未检测到数据目录，开始全量安装"
   mkdir -p "${DATADIR}"
@@ -386,9 +309,16 @@ fi
 
 printf '%s\n' "/data/adb/modules/SingBox_For_Magisk" > "${DATADIR}/src/modulePath"
 
+ui_print "- 开始设置安全环境权限"
+set_perm_recursive "${DATADIR}" 0 0 0755 0644
+[ -f "${DATADIR}/singBox" ] && set_perm "${DATADIR}/singBox" 0 0 0755
+[ -f "${DATADIR}/singBox.new" ] && set_perm "${DATADIR}/singBox.new" 0 0 0755
+[ -f "${DATADIR}/sfm-daemon" ] && set_perm "${DATADIR}/sfm-daemon" 0 0 0755
+[ -f "${DATADIR}/src/config.yaml" ] && set_perm "${DATADIR}/src/config.yaml" 0 0 0600
+
 if [ ! -f "${DATADIR}/src/appLabels.json" ]; then
-  ui_print "- 未检测到应用名缓存，现在开始生成"
-  node "${MODPATH}/handle"
+  ui_print "- 未检测到应用名缓存，使用内置解析器生成"
+  "${DATADIR}/sfm-daemon" --gen-labels --dir "${DATADIR}" >/dev/null 2>&1 || true
 fi
 
 if [ -n "${KSU}" ]; then
@@ -403,12 +333,6 @@ else
   rm -rf "${MODPATH}/webroot"
   install_app
 fi
-
-ui_print "- 开始设置安全环境权限"
-set_perm_recursive "${DATADIR}" 0 0 0755 0644
-[ -f "${DATADIR}/singBox" ] && set_perm "${DATADIR}/singBox" 0 0 0755
-[ -f "${DATADIR}/singBox.new" ] && set_perm "${DATADIR}/singBox.new" 0 0 0755
-[ -f "${DATADIR}/src/config.yaml" ] && set_perm "${DATADIR}/src/config.yaml" 0 0 0600
 
 start_process
 

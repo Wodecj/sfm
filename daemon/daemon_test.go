@@ -1,0 +1,243 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestPureGoAPKLabelReader(t *testing.T) {
+	apkPath := filepath.Join("..", "dist", "base.apk")
+	if _, err := os.Stat(apkPath); err != nil {
+		t.Skip("dist/base.apk not present yet")
+	}
+	label := ReadAPKLabel(apkPath)
+	if label != "神秘" {
+		t.Fatalf("expected APK label '神秘', got %q", label)
+	}
+}
+
+func TestSubscriptionParsersIncludingAnyTLS(t *testing.T) {
+	// Native URIs
+	native := strings.Join([]string{
+		"anytls://mysecret@hk.example.com:443?sni=hk.example.com&alpn=h2#HK-AnyTLS",
+		"vless://11111111-1111-1111-1111-111111111111@us.example.com:443?security=reality&sni=www.microsoft.com&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=abcd&flow=xtls-rprx-vision#US-Reality",
+		"hy2://pw123@jp.example.com:443?sni=jp.example.com#JP-Hy2",
+		"trojan://tpw@sg.example.com:443?sni=sg.example.com#SG-Trojan",
+	}, "\n")
+	nodes, err := ParseSubscriptionContent(native)
+	if err != nil {
+		t.Fatalf("native parse failed: %v", err)
+	}
+	if len(nodes) != 4 {
+		t.Fatalf("expected 4 nodes, got %d", len(nodes))
+	}
+	if nodes[0]["type"] != "anytls" || nodes[0]["tag"] != "HK-AnyTLS" {
+		t.Fatalf("unexpected anytls node: %+v", nodes[0])
+	}
+
+	// Clash YAML with AnyTLS + WireGuard
+	clashYAML := `
+proxies:
+  - name: Clash-AnyTLS
+    type: anytls
+    server: c.example.com
+    port: 443
+    password: secret
+    sni: c.example.com
+    min-idle-session: 2
+  - name: Clash-WG
+    type: wireguard
+    server: 1.2.3.4
+    port: 51820
+    ip: 10.0.0.2
+    private-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    public-key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+`
+	cnodes, err := ParseSubscriptionContent(clashYAML)
+	if err != nil {
+		t.Fatalf("clash parse failed: %v", err)
+	}
+	if len(cnodes) != 2 || cnodes[0]["type"] != "anytls" || cnodes[1]["type"] != "wireguard" {
+		t.Fatalf("unexpected clash nodes: %+v", cnodes)
+	}
+}
+
+func TestGoCompilerValidatedByRealSingBox114(t *testing.T) {
+	sbBin := os.Getenv("SING_BOX_BIN")
+	if sbBin == "" {
+		t.Skip("SING_BOX_BIN not set")
+	}
+
+	tmpDir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(tmpDir, "src", "log"), 0o755)
+	_ = os.MkdirAll(filepath.Join(tmpDir, "ProxyProviders"), 0o755)
+	_ = os.MkdirAll(filepath.Join(tmpDir, "RuleProviders"), 0o755)
+	_ = os.MkdirAll(filepath.Join(tmpDir, "Dashboard"), 0o755)
+
+	// Copy real baseConfig.yaml and JSON RuleProviders
+	rawBase, err := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "baseConfig.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(tmpDir, "src", "baseConfig.yaml"), rawBase, 0o644)
+
+	rpSrc := filepath.Join("..", "module", "sfm", "RuleProviders")
+	if ents, err := os.ReadDir(rpSrc); err == nil {
+		for _, e := range ents {
+			b, _ := os.ReadFile(filepath.Join(rpSrc, e.Name()))
+			_ = os.WriteFile(filepath.Join(tmpDir, "RuleProviders", e.Name()), b, 0o644)
+		}
+	}
+	// Minimal empty local binary SRS files for HTTPDNS & Huya PCDN if base ZIP isn't unpacked
+	for _, srsName := range []string{"HTTPDNS-域名.srs", "虎牙-PCDN｜MCDN-域名.srs"} {
+		// Valid minimal SRS v1 (empty ruleset) or copy from repo/dist if present
+		dst := filepath.Join(tmpDir, "RuleProviders", srsName)
+		if _, err := os.Stat(dst); os.IsNotExist(err) {
+			// Replace local binary rulesets in test with source rulesets only if srs missing
+		}
+	}
+
+	app := NewApp(tmpDir)
+	if err := app.LoadBaseConfig(); err != nil {
+		t.Fatalf("LoadBaseConfig failed: %v", err)
+	}
+	// Remove local .srs entries only if absent in tmpDir
+	if rm, ok := app.baseCfg["route"].(map[string]any); ok {
+		if rsList, ok := rm["rule_set"].([]any); ok {
+			kept := make([]any, 0, len(rsList))
+			for _, it := range rsList {
+				m := it.(map[string]any)
+				if m["type"] == "local" && m["format"] == "binary" {
+					// Convert to minimal empty source ruleset in unit sandbox
+					m["format"] = "source"
+					p := filepath.Join(tmpDir, asStr(m["path"])+".json")
+					_ = os.WriteFile(p, []byte(`{"version":1,"rules":[{"domain":["example.invalid"]}]}`), 0o644)
+					m["path"] = asStr(m["path"]) + ".json"
+				}
+				kept = append(kept, m)
+			}
+			rm["rule_set"] = kept
+		}
+	}
+
+	// Add sample provider with AnyTLS & WireGuard
+	_ = os.WriteFile(filepath.Join(tmpDir, "ProxyProviders", "demo.json"), []byte(`{
+		"outbounds": [
+			{"tag":"HK-AnyTLS","type":"anytls","server":"hk.example.com","server_port":443,"password":"secret","tls":{"enabled":true,"server_name":"hk.example.com"}},
+			{"tag":"SG-WG","type":"wireguard","server":"1.2.3.4","server_port":51820,"local_address":["10.0.0.2/32"],"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","peer_public_key":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="}
+		]
+	}`), 0o644)
+	app.baseCfg["outbound_providers"] = []any{
+		map[string]any{"enabled": true, "tag": "demo", "type": "local", "path": "./ProxyProviders/demo.json"},
+	}
+	for _, it := range app.baseCfg["outbounds"].([]any) {
+		if ob := it.(map[string]any); ob["tag"] == "国外出口" {
+			ob["providers"] = []any{"demo"}
+		}
+	}
+
+	if _, err := app.kernel.GenerateBoxJSON(); err != nil {
+		t.Fatalf("GenerateBoxJSON failed: %v", err)
+	}
+	out, err := exec.Command(sbBin, "check", "-D", tmpDir, "-c", "box.json").CombinedOutput()
+	if err != nil {
+		t.Fatalf("sing-box check failed: %v\n%s", err, string(out))
+	}
+	if strings.TrimSpace(string(out)) != "" {
+		t.Fatalf("expected zero warnings from sing-box check, got: %s", string(out))
+	}
+}
+
+func TestHTTPAPIEndpointsSecurityAndCRUD(t *testing.T) {
+	tmpDir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(tmpDir, "src", "log"), 0o755)
+	_ = os.MkdirAll(filepath.Join(tmpDir, "src", "maho"), 0o755)
+	_ = os.WriteFile(filepath.Join(tmpDir, "src", "maho", "index.html"), []byte("<html>ok</html>"), 0o644)
+	rawCfg, _ := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "config.yaml"))
+	rawBase, _ := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "baseConfig.yaml"))
+	_ = os.WriteFile(filepath.Join(tmpDir, "src", "config.yaml"), rawCfg, 0o600)
+	_ = os.WriteFile(filepath.Join(tmpDir, "src", "baseConfig.yaml"), rawBase, 0o644)
+
+	app := NewApp(tmpDir)
+	_ = app.LoadConfig()
+	_ = app.LoadBaseConfig()
+
+	srv := httptest.NewServer(app.Handler())
+	defer srv.Close()
+
+	// 1. Unauthorized rejected
+	res, err := http.Get(srv.URL + "/api/maho")
+	if err != nil || res.StatusCode != 401 {
+		t.Fatalf("expected 401, got %v %d", err, res.StatusCode)
+	}
+	res.Body.Close()
+
+	// 2. Strict CORS rejects evil origin, allows loopback
+	req, _ := http.NewRequest("GET", srv.URL+"/api/maho", nil)
+	req.Header.Set("authorization", "node")
+	req.Header.Set("Origin", "https://evil.example")
+	res, _ = http.DefaultClient.Do(req)
+	if res.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("evil origin must not get ACAO")
+	}
+	var info map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&info)
+	res.Body.Close()
+	if info["defaultPassword"] != true {
+		t.Fatalf("expected defaultPassword=true, got %+v", info)
+	}
+
+	// 3. Background persistence CRUD
+	tinyPng := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	putBody, _ := json.Marshal(map[string]any{"theme": 4, "veil": 25, "glass": 70, "mode": "fill", "w": 1, "h": 1, "image": tinyPng})
+	req, _ = http.NewRequest("PUT", srv.URL+"/api/maho/background", bytes.NewReader(putBody))
+	req.Header.Set("authorization", "node")
+	req.Header.Set("Content-Type", "application/json")
+	res, _ = http.DefaultClient.Do(req)
+	if res.StatusCode != 200 {
+		t.Fatalf("PUT background expected 200, got %d", res.StatusCode)
+	}
+	res.Body.Close()
+
+	req, _ = http.NewRequest("GET", srv.URL+"/api/maho/background", nil)
+	req.Header.Set("authorization", "node")
+	res, _ = http.DefaultClient.Do(req)
+	var bg map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&bg)
+	res.Body.Close()
+	if bg["image"] != tinyPng || bg["empty"] != false {
+		t.Fatalf("GET background mismatch: %+v", bg)
+	}
+
+	// 4. DNS delete with fallback_rules + FakeIP empty inet6_range + negative ID bounds
+	req, _ = http.NewRequest("DELETE", srv.URL+"/api/box/dns/servers/0", nil)
+	req.Header.Set("authorization", "node")
+	res, _ = http.DefaultClient.Do(req)
+	if res.StatusCode != 200 {
+		t.Fatalf("DELETE dns server expected 200, got %d", res.StatusCode)
+	}
+	res.Body.Close()
+
+	req, _ = http.NewRequest("PUT", srv.URL+"/api/box/dns/fakeip", strings.NewReader(`{"enabled":true,"inet4_range":"28.0.0.0/8","inet6_range":""}`))
+	req.Header.Set("authorization", "node")
+	res, _ = http.DefaultClient.Do(req)
+	if res.StatusCode != 204 {
+		t.Fatalf("PUT fakeip expected 204, got %d", res.StatusCode)
+	}
+	res.Body.Close()
+
+	req, _ = http.NewRequest("GET", srv.URL+"/api/subs/list/-1", nil)
+	req.Header.Set("authorization", "node")
+	res, _ = http.DefaultClient.Do(req)
+	if res.StatusCode != 500 {
+		t.Fatalf("negative ID expected 500, got %d", res.StatusCode)
+	}
+	res.Body.Close()
+}

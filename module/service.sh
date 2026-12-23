@@ -1,8 +1,7 @@
 #!/bin/sh
 DATADIR="/data/adb/sfm"
 LOGDIR="${DATADIR}/src/log"
-PACKAGELIST="/data/system/packages.list"
-TERMUXPKGNAME="com.termux"
+DAEMON_BIN="${DATADIR}/sfm-daemon"
 WORKDIR=$(cd "$(dirname "$0")" && pwd)
 RAWCONTENT="借助魔法的力量使用 sing-box 进行代理"
 
@@ -66,38 +65,14 @@ if [ -f "${WORKDIR}/start" ]; then
   install_app
 fi
 
-if [ ! -r "${PACKAGELIST}" ] || ! grep -Eq "^${TERMUXPKGNAME}[[:space:]]" "${PACKAGELIST}"; then
-  update_desc "[缺少 termux]${RAWCONTENT}"
+if [ ! -f "${DAEMON_BIN}" ]; then
+  update_desc "[缺少 sfm-daemon]${RAWCONTENT}"
   exit 1
 fi
 
-export PATH=/data/data/com.termux/files/usr/bin:/data/data/com.termux/files/usr/bin/applets:$PATH
-export LD_LIBRARY_PATH=/data/data/com.termux/files/usr/lib
-
-if sfm_packages=$(dpkg -l 2>&1); then
-  if ! printf '%s\n' "$sfm_packages" | grep -Eq '^ii[[:space:]]+nodejs(-lts|-current)?(:[^[:space:]]+)?[[:space:]]'; then
-    update_desc "[缺少 node]${RAWCONTENT}"
-    exit 1
-  fi
-  if ! printf '%s\n' "$sfm_packages" | grep -Eq '^ii[[:space:]]+aapt(:[^[:space:]]+)?[[:space:]]'; then
-    update_desc "[缺少 aapt]${RAWCONTENT}"
-    exit 1
-  fi
-else
-  update_desc "[Termux 依赖检查失败]${RAWCONTENT}"
-  exit 1
-fi
-unset sfm_packages
-
-NODE_BIN="/data/data/com.termux/files/usr/bin/node"
-AAPT_BIN="/data/data/com.termux/files/usr/bin/aapt"
-
-if [ ! -x "${NODE_BIN}" ] || ! "${NODE_BIN}" -v >/dev/null 2>&1; then
-  update_desc "[node 环境损坏]${RAWCONTENT}"
-  exit 1
-fi
-if [ ! -x "${AAPT_BIN}" ] || ! "${AAPT_BIN}" v >/dev/null 2>&1; then
-  update_desc "[aapt 环境损坏]${RAWCONTENT}"
+chmod 0755 "${DAEMON_BIN}" 2>/dev/null || true
+if [ ! -x "${DAEMON_BIN}" ]; then
+  update_desc "[sfm-daemon 无执行权限]${RAWCONTENT}"
   exit 1
 fi
 
@@ -107,4 +82,4 @@ mkdir -p "${LOGDIR}"
 
 update_desc "[环境正常]${RAWCONTENT}"
 [ -f "${LOGDIR}/run.log" ] && mv -f "${LOGDIR}/run.log" "${LOGDIR}/run.log.old"
-nohup "${NODE_BIN}" "${DATADIR}/bundle" >/dev/null 2>"${LOGDIR}/run.log" &
+nohup "${DAEMON_BIN}" --dir "${DATADIR}" >/dev/null 2>"${LOGDIR}/run.log" &

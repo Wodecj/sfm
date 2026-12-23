@@ -21,6 +21,11 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
       - name: Verify version and tag
         id: meta
         run: |
@@ -50,12 +55,6 @@ jobs:
           SFM_KEY_ALIAS: ${{ secrets.SFM_KEY_ALIAS }}
         run: bash android-app/build-apk.sh dist/base.apk
 
-      - name: Build full module ZIP, single-step panel script, and SHA256SUMS
-        run: npm run build
-
-      - name: Validate generated panel script syntax
-        run: sh -n "dist/SFM-${{ steps.meta.outputs.version }}.sh"
-
       - name: Setup official sing-box v1.14.10 (linux-amd64) for real config verification
         run: |
           mkdir -p vendor/sing-box-linux
@@ -63,6 +62,22 @@ jobs:
           tar -xzf vendor/sing-box-linux.tar.gz -C vendor/sing-box-linux
           chmod +x vendor/sing-box-linux/sing-box-1.14.10-linux-amd64/sing-box
           echo "SING_BOX_BIN=$PWD/vendor/sing-box-linux/sing-box-1.14.10-linux-amd64/sing-box" >> "$GITHUB_ENV"
+
+      - name: Test & cross-compile pure-Go static sfm-daemon (linux/arm64)
+        run: |
+          VER="${{ steps.meta.outputs.version }}"
+          cd daemon
+          go mod tidy
+          go test -v -race ./...
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=${VER}" -o ../dist/sfm-daemon .
+          file ../dist/sfm-daemon
+          ls -lh ../dist/sfm-daemon
+
+      - name: Build full module ZIP, single-step panel script, and SHA256SUMS
+        run: npm run build
+
+      - name: Validate generated panel script syntax
+        run: sh -n "dist/SFM-${{ steps.meta.outputs.version }}.sh"
 
       - name: Run full automated tests (including built artifacts and real sing-box check)
         run: npm test

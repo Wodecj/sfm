@@ -64,7 +64,8 @@ function isExecutableEntry(rel) {
     rel.endsWith('.sh') ||
     rel === 'META-INF/com/google/android/update-binary' ||
     rel === 'keycheck' ||
-    rel === 'sfm/singBox'
+    rel === 'sfm/singBox' ||
+    rel === 'sfm/sfm-daemon'
   );
 }
 
@@ -134,8 +135,27 @@ async function main() {
       );
     }
 
-    // Apply P1 backend patcher when enabled in version.json
-    if (meta.patchBackend) {
+    // P2-2: Pure-Go static daemon replaces legacy Termux Node.js bundle, handle, and converter
+    if (meta.useGoDaemon) {
+      const daemonCandidate = process.env.SFM_DAEMON_PATH || path.join(DIST_DIR, 'sfm-daemon');
+      entries.delete('sfm/bundle');
+      entries.delete('handle');
+      entries.delete('sfm/converter');
+      if (fs.existsSync(daemonCandidate)) {
+        const daemonBuf = fs.readFileSync(daemonCandidate);
+        entries.set('sfm/sfm-daemon', {
+          name: 'sfm/sfm-daemon',
+          data: daemonBuf,
+          isDir: false,
+          mode: 0o100755,
+        });
+        console.log(`Embedded pure-Go sfm-daemon: ${(daemonBuf.length / 1024 / 1024).toFixed(2)} MiB`);
+      } else if (process.env.CI) {
+        throw new Error(`Missing compiled pure-Go daemon binary at ${daemonCandidate}`);
+      } else {
+        console.warn(`Warning: ${daemonCandidate} not found locally; ZIP will omit sfm/sfm-daemon until compiled with Go.`);
+      }
+    } else if (meta.patchBackend) {
       const { patchBundle, patchHandle } = await import('../backend/patch-bundle.mjs');
       const bundleEntry = entries.get('sfm/bundle');
       const handleEntry = entries.get('handle');
