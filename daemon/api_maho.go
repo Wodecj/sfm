@@ -352,6 +352,7 @@ func (a *App) handleBackground(w http.ResponseWriter, r *http.Request) {
 			"theme":         0,
 			"veil":          18.0,
 			"glass":         68.0,
+			"tile":          46.0,
 			"layoutVersion": 2,
 			"mode":          "fill",
 			"x":             0.5,
@@ -367,7 +368,7 @@ func (a *App) handleBackground(w http.ResponseWriter, r *http.Request) {
 			k      string
 			lo, hi float64
 		}{
-			{"veil", 0, 100}, {"glass", 0, 100}, {"x", 0, 1}, {"y", 0, 1}, {"z", 1, 4},
+			{"veil", 0, 100}, {"glass", 0, 100}, {"tile", 0, 100}, {"x", 0, 1}, {"y", 0, 1}, {"z", 1, 4},
 		} {
 			if fv, ok := body[spec.k].(float64); ok {
 				d[spec.k] = clampF(fv, spec.lo, spec.hi)
