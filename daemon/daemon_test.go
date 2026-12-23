@@ -498,8 +498,17 @@ func TestClashCompatProxyAutoHealthcheckOnStartup(t *testing.T) {
 		case "/configs":
 			writeJSON(w, 200, map[string]any{"mode": "规则模式-我不免流-FakeIP"})
 		case "/proxies/HK-Auto/delay":
+			time.Sleep(150 * time.Millisecond)
 			delayHits.Add(1)
 			writeJSON(w, 200, map[string]any{"delay": 38})
+		case "/proxies":
+			hist := []any{}
+			if delayHits.Load() > 0 {
+				hist = []any{map[string]any{"delay": 38}}
+			}
+			writeJSON(w, 200, map[string]any{"proxies": map[string]any{
+				"HK-Auto": map[string]any{"name": "HK-Auto", "type": "AnyTLS", "history": hist},
+			}})
 		default:
 			http.NotFound(w, r)
 		}
@@ -518,12 +527,19 @@ func TestClashCompatProxyAutoHealthcheckOnStartup(t *testing.T) {
 
 	proxy.StartAutoHealthcheck()
 
-	deadline := time.Now().Add(4 * time.Second)
-	for time.Now().Before(deadline) {
-		if delayHits.Load() > 0 {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
+	// Calling GET /proxies immediately right after startup must wait for startup healthcheck
+	// and return non-empty delay history on the very first call (no Back + Re-enter needed).
+	req, _ := http.NewRequest("GET", "http://"+listenAddr+"/proxies", nil)
+	req.Header.Set("Authorization", "Bearer singBox")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /proxies failed: %v", err)
 	}
-	t.Fatalf("expected startup auto healthcheck to test HK-Auto automatically, got 0 hits")
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	resp.Body.Close()
+	hk := out["proxies"].(map[string]any)["HK-Auto"].(map[string]any)
+	if len(hk["history"].([]any)) == 0 {
+		t.Fatalf("expected GET /proxies to return tested history on first call, got %+v", hk)
+	}
 }

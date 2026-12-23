@@ -31,6 +31,8 @@ type ClashCompatProxy struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	closeOnce     sync.Once
+	startupMu     sync.Mutex
+	startupDone   chan struct{}
 }
 
 func allocFreeLoopbackAddr() (string, error) {
@@ -91,11 +93,44 @@ func StartClashCompatProxy(
 	return p, nil
 }
 
+func (p *ClashCompatProxy) markStartupDone() {
+	if p == nil {
+		return
+	}
+	p.startupMu.Lock()
+	if p.startupDone != nil {
+		close(p.startupDone)
+		p.startupDone = nil
+	}
+	p.startupMu.Unlock()
+}
+
+func (p *ClashCompatProxy) waitStartupHealthcheck(ctx context.Context) bool {
+	if p == nil {
+		return true
+	}
+	p.startupMu.Lock()
+	ch := p.startupDone
+	p.startupMu.Unlock()
+	if ch == nil {
+		return true
+	}
+	select {
+	case <-ch:
+		return true
+	case <-ctx.Done():
+		return false
+	case <-time.After(4000 * time.Millisecond):
+		return true
+	}
+}
+
 func (p *ClashCompatProxy) Close() {
 	if p == nil {
 		return
 	}
 	p.closeOnce.Do(func() {
+		p.markStartupDone()
 		if p.cancel != nil {
 			p.cancel()
 		}
@@ -161,6 +196,14 @@ func (p *ClashCompatProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	path := r.URL.Path
 	switch {
+	case path == "/proxies" && r.Method == http.MethodGet:
+		// If startup auto-healthcheck is still in progress right after start/restart,
+		// wait briefly (up to 4s) so the very first open of「操作核心」already shows live latency dots!
+		if !p.waitStartupHealthcheck(r.Context()) {
+			return
+		}
+		p.proxy.ServeHTTP(w, r)
+		return
 	case path == "/configs" && r.Method == http.MethodGet:
 		if !p.checkSecret(r) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Unauthorized"})
@@ -171,6 +214,9 @@ func (p *ClashCompatProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/providers/proxies" && r.Method == http.MethodGet:
 		if !p.checkSecret(r) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Unauthorized"})
+			return
+		}
+		if !p.waitStartupHealthcheck(r.Context()) {
 			return
 		}
 		p.handleProvidersProxies(w, r)
@@ -383,7 +429,7 @@ func (p *ClashCompatProxy) runTagsDelayTest(ctx context.Context, tags []string, 
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
+	sem := make(chan struct{}, 64)
 
 	for _, tag := range tags {
 		if ctx.Err() != nil {
@@ -436,7 +482,13 @@ func (p *ClashCompatProxy) StartAutoHealthcheck() {
 	if p == nil {
 		return
 	}
+	p.startupMu.Lock()
+	if p.startupDone == nil {
+		p.startupDone = make(chan struct{})
+	}
+	p.startupMu.Unlock()
 	go func() {
+		defer p.markStartupDone()
 		// Wait up to 15s for sing-box internal Clash API to answer
 		ready := false
 		deadline := time.Now().Add(15 * time.Second)
@@ -451,17 +503,11 @@ func (p *ClashCompatProxy) StartAutoHealthcheck() {
 			select {
 			case <-p.ctx.Done():
 				return
-			case <-time.After(350 * time.Millisecond):
+			case <-time.After(100 * time.Millisecond):
 			}
 		}
 		if !ready || p.ctx.Err() != nil {
 			return
-		}
-		// Brief settle so sing-box outbound dialers are warm
-		select {
-		case <-p.ctx.Done():
-			return
-		case <-time.After(500 * time.Millisecond):
 		}
 
 		// Snapshot enabled providers & their healthcheck settings
@@ -501,21 +547,30 @@ func (p *ClashCompatProxy) StartAutoHealthcheck() {
 			return
 		}
 
-		totalTested, totalAlive := 0, 0
+		// Run all enabled providers concurrently on startup with 3000ms timeout
+		var totalTested, totalAlive int
+		var resMu sync.Mutex
+		var startWG sync.WaitGroup
 		hasPeriodic := false
 		for i := range configs {
-			if p.ctx.Err() != nil {
-				return
-			}
-			tags := p.providerNodes[configs[i].name]
-			res := p.runTagsDelayTest(p.ctx, tags, configs[i].url, "5000")
-			totalTested += len(tags)
-			totalAlive += len(res)
 			if configs[i].interval > 0 {
 				configs[i].nextDue = time.Now().Add(configs[i].interval)
 				hasPeriodic = true
 			}
+			startWG.Add(1)
+			go func(cfg providerHCConfig) {
+				defer startWG.Done()
+				tags := p.providerNodes[cfg.name]
+				res := p.runTagsDelayTest(p.ctx, tags, cfg.url, "3000")
+				resMu.Lock()
+				totalTested += len(tags)
+				totalAlive += len(res)
+				resMu.Unlock()
+			}(configs[i])
 		}
+		startWG.Wait()
+		p.markStartupDone()
+
 		if p.ctx.Err() == nil && totalTested > 0 {
 			p.app.logInfo(fmt.Sprintf("核心启动自动测速完成：%d/%d 个节点可用", totalAlive, totalTested))
 		}
