@@ -1,0 +1,43 @@
+{
+  "version": "20261223",
+  "versionCode": 9,
+  "channel": "P0",
+  "moduleId": "SingBox_For_Magisk",
+  "moduleName": "神秘啊神秘",
+  "author": "Puer_Nya (Community Maintained by Wodecj)",
+  "description": "借助魔法的力量使用 sing-box 进行代理",
+  "basePackage": {
+    "filename": "SFM-202408160739.zip",
+    "url": "https://github.com/Wodecj/sfm/releases/download/v202408160739/SFM-202408160739.zip",
+    "sha256": "fdc6ec6824fa7345cf8f35c14535db5fa348e7c8d053d804b81b724f2f8ca0c5"
+  },
+  "patchBackend": false,
+  "removeLegacyUnusedSrs": [
+    "sfm/RuleProviders/哔哩哔哩-域名.srs",
+    "sfm/RuleProviders/哔哩哔哩2-域名.srs",
+    "sfm/RuleProviders/哔哩哔哩-PCDN｜MCDN-域名.srs"
+  ],
+  "knownPanelHashes": [
+    {
+      "label": "SFM_BASE 202408160739 / R1",
+      "id": "base-202408160739",
+      "sha256": "97dc5cd6546b59601733dd9d0fa08d5aeafb2e2ebdf419e9fc20b39316d3b7f7"
+    },
+    {
+      "label": "SFM_THEME 20261222",
+      "id": "theme-20261222",
+      "sha256": "fae1dc670a5b6bf64591064f050fbb2ac0c28b929ec407e635d5502d78821c61"
+    },
+    {
+      "label": "SFM_FULLSCREEN 20261222.1",
+      "id": "fullscreen-20261222.1",
+      "sha256": "ff5e16760936d09152aeb7e370fe9797abb08a1e88ac1a51bdf60128cb813ca4"
+    }
+  ],
+  "knownInitJsHashes": [
+    {
+      "label": "INIT_BASE 202408160739",
+      "sha256": "4956e007c6df8c61eebb72583d04f9a6e2a13c44f35df8b2533b23649cd1de34"
+    }
+  ]
+}

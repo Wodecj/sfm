@@ -1,0 +1,220 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { deterministicGzip, readZip, writeZip } from './zip-utils.mjs';
+import { generatePanelScript } from './generate-panel-script.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const VENDOR_DIR = path.join(ROOT, 'vendor');
+const DIST_DIR = path.join(ROOT, 'dist');
+const MODULE_DIR = path.join(ROOT, 'module');
+const PANEL_DIR = path.join(ROOT, 'panel');
+
+function sha256(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function readJson(p) {
+  return JSON.parse(fs.readFileSync(p, 'utf8'));
+}
+
+function walkFiles(dir, prefix = '') {
+  const out = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, ent.name);
+    const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+    if (ent.isDirectory()) {
+      out.push(...walkFiles(abs, rel));
+    } else {
+      out.push({ abs, rel });
+    }
+  }
+  return out;
+}
+
+function ensureBaseZip(meta) {
+  fs.mkdirSync(VENDOR_DIR, { recursive: true });
+  const basePath = path.join(VENDOR_DIR, meta.basePackage.filename);
+  if (!fs.existsSync(basePath)) {
+    console.log(`Downloading base package ${meta.basePackage.url} ...`);
+    const args = ['-fSL', meta.basePackage.url, '-o', basePath];
+    const proxy = process.env.HTTPS_PROXY || process.env.HTTP_PROXY;
+    if (proxy) args.unshift('-x', proxy);
+    execFileSync('curl', args, { stdio: 'inherit' });
+  }
+  const buf = fs.readFileSync(basePath);
+  const actual = sha256(buf);
+  if (actual !== meta.basePackage.sha256) {
+    throw new Error(
+      `Base package SHA-256 mismatch!\n  Expected: ${meta.basePackage.sha256}\n  Actual:   ${actual}`
+    );
+  }
+  return buf;
+}
+
+function isExecutableEntry(rel) {
+  return (
+    rel.endsWith('.sh') ||
+    rel === 'META-INF/com/google/android/update-binary' ||
+    rel === 'keycheck' ||
+    rel === 'sfm/singBox'
+  );
+}
+
+function renderModuleProp(meta) {
+  return [
+    `id=${meta.moduleId}`,
+    `name=${meta.moduleName}`,
+    `version=${meta.version}`,
+    `versionCode=${meta.versionCode}`,
+    `author=${meta.author}`,
+    `description=${meta.description}`,
+  ].join('\n') + '\n';
+}
+
+async function main() {
+  const panelOnly = process.argv.includes('--panel-only');
+  const meta = readJson(path.join(ROOT, 'version.json'));
+  fs.mkdirSync(DIST_DIR, { recursive: true });
+
+  const indexHtml = fs.readFileSync(path.join(PANEL_DIR, 'index.html'));
+  const initJs = fs.readFileSync(path.join(PANEL_DIR, 'Initialization.js'));
+  const indexGz = deterministicGzip(indexHtml);
+  const initJsGz = deterministicGzip(initJs);
+
+  // 1. Always build single-step panel upgrade script.
+  const panelScript = generatePanelScript({
+    version: meta.version,
+    indexGz,
+    initJsGz,
+    knownPanelHashes: meta.knownPanelHashes,
+    knownInitJsHashes: meta.knownInitJsHashes,
+  });
+  const panelScriptName = `SFM-${meta.version}.sh`;
+  const panelScriptPath = path.join(DIST_DIR, panelScriptName);
+  fs.writeFileSync(panelScriptPath, panelScript, 'utf8');
+
+  const artifacts = [
+    { name: panelScriptName, sha: sha256(Buffer.from(panelScript, 'utf8')), size: Buffer.byteLength(panelScript, 'utf8') },
+  ];
+
+  if (!panelOnly) {
+    // 2. Build full Magisk/KSU/APatch module ZIP from verified upstream base + repo overlays.
+    const baseZipBuf = ensureBaseZip(meta);
+    const entries = readZip(baseZipBuf);
+
+    // Remove unused legacy SRS files listed in version.json
+    for (const deadPath of meta.removeLegacyUnusedSrs || []) {
+      entries.delete(deadPath);
+    }
+
+    // Apply P1 backend patcher when enabled in version.json
+    if (meta.patchBackend) {
+      const { patchBundle, patchHandle } = await import('../backend/patch-bundle.mjs');
+      const bundleEntry = entries.get('sfm/bundle');
+      const handleEntry = entries.get('handle');
+      if (!bundleEntry || !handleEntry) {
+        throw new Error('Base ZIP missing sfm/bundle or handle');
+      }
+      const patchedBundle = patchBundle(bundleEntry.data.toString('utf8'), { version: meta.version });
+      const patchedHandle = patchHandle(handleEntry.data.toString('utf8'));
+      entries.set('sfm/bundle', {
+        name: 'sfm/bundle',
+        data: Buffer.from(patchedBundle, 'utf8'),
+        isDir: false,
+        mode: 0o100644,
+      });
+      entries.set('handle', {
+        name: 'handle',
+        data: Buffer.from(patchedHandle, 'utf8'),
+        isDir: false,
+        mode: 0o100644,
+      });
+      console.log(
+        `Patched backend: sfm/bundle ${(bundleEntry.data.length / 1024).toFixed(0)} KiB -> ${(Buffer.byteLength(patchedBundle, 'utf8') / 1024).toFixed(0)} KiB`
+      );
+    }
+
+    // Overlay all source files from module/
+    for (const { abs, rel } of walkFiles(MODULE_DIR)) {
+      const data = fs.readFileSync(abs);
+      entries.set(rel, {
+        name: rel,
+        data,
+        isDir: false,
+        mode: isExecutableEntry(rel) ? 0o100755 : 0o100644,
+      });
+    }
+
+    // Overlay generated module.prop & compressed panel assets
+    entries.set('module.prop', {
+      name: 'module.prop',
+      data: Buffer.from(renderModuleProp(meta), 'utf8'),
+      isDir: false,
+      mode: 0o100644,
+    });
+    entries.set('sfm/src/maho/index.html.gz', {
+      name: 'sfm/src/maho/index.html.gz',
+      data: indexGz,
+      isDir: false,
+      mode: 0o100644,
+    });
+    entries.set('sfm/src/maho/Initialization.js.gz', {
+      name: 'sfm/src/maho/Initialization.js.gz',
+      data: initJsGz,
+      isDir: false,
+      mode: 0o100644,
+    });
+
+    // Ensure required empty directories exist in the archive
+    for (const dirName of ['sfm/src/log/', 'sfm/ProxyProviders/', 'sfm/Dashboard/']) {
+      if (!entries.has(dirName)) {
+        entries.set(dirName, { name: dirName, data: Buffer.alloc(0), isDir: true, mode: 0o040755 });
+      }
+    }
+
+    // Normalize file permissions across all entries (no 7777!)
+    for (const [name, entry] of entries) {
+      if (entry.isDir) {
+        entry.mode = 0o040755;
+      } else {
+        entry.mode = isExecutableEntry(name) ? 0o100755 : 0o100644;
+      }
+    }
+
+    const outZipName = `SFM-${meta.version}.zip`;
+    const outZipPath = path.join(DIST_DIR, outZipName);
+    const outZipBuf = writeZip(entries.values());
+    fs.writeFileSync(outZipPath, outZipBuf);
+
+    artifacts.unshift({ name: outZipName, sha: sha256(outZipBuf), size: outZipBuf.length });
+  }
+
+  // Write SHA256SUMS.txt + panel hash manifest for CI & release notes
+  const sums = artifacts.map((a) => `${a.sha}  ${a.name}`).join('\n') + '\n';
+  fs.writeFileSync(path.join(DIST_DIR, 'SHA256SUMS.txt'), sums, 'utf8');
+
+  const manifest = {
+    version: meta.version,
+    versionCode: meta.versionCode,
+    indexHtmlGzSha256: sha256(indexGz),
+    initJsGzSha256: sha256(initJsGz),
+    artifacts,
+  };
+  fs.writeFileSync(path.join(DIST_DIR, 'build-manifest.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+  console.log('\n=== Build Summary ===');
+  for (const a of artifacts) {
+    console.log(`  ${a.sha}  ${a.name} (${(a.size / 1024).toFixed(1)} KiB)`);
+  }
+  console.log(`  index.html.gz sha256:        ${manifest.indexHtmlGzSha256}`);
+  console.log(`  Initialization.js.gz sha256: ${manifest.initJsGzSha256}`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

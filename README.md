@@ -1,97 +1,87 @@
 # SFM 神秘模块
 
-**[20261222.1 全屏背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222.1)** 支持自选图片、双指缩放和横竖屏自动适配。新选的图片默认等比例裁剪，铺满整个面板。
+SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码和自动化构建/测试流程纳入版本管理，并提供持续维护的社区版本。
 
-SingBox For Magisk 原作者为 Puer_Nya。本仓库保存原版和社区修订版。全屏版在 R1 基础上只更新管理面板，模块内部版本仍显示 `202408160739`。可通过下方的检查命令识别面板版本。
+当前最新版本：**[v20261223（P0 工程化与基础修复版）](https://github.com/Wodecj/sfm/releases/tag/v20261223)**
 
-旧版 `v20261222-fullscreen` 对应新版 `v20261222.1`，已安装全屏版的设备无需重复更新。
+## 本版改进（v20261223 / P0）
+
+- **规则源与默认配置修复**：
+  - 将 `baseConfig.yaml` 中已 404 失效的 5 个 `UptonEdward/sing-geosite`、不兼容当前内核的 `Yuu518`（SRS v4）以及停更的 `CHIZI-0618` 规则集全部统一替换为活跃维护的 `MetaCubeX/meta-rules-dat`（SRS v2）。
+  - 清理未引用的 3 个旧版 Bilibili `.srs` 冗余文件。
+  - 默认模式调整为 `规则模式-我不免流-FakeIP`，`outbound-unknown` 默认走 `本机直连`（免流模式与出站仍保留为可选项）。
+- **安装与启动脚本修复（`customize.sh` / `service.sh`）**：
+  - 修复 `customize.sh` 中无效 POSIX `goto`、未定义 `${BUSYBOX}`、无参 `kill_node`、缺失 `modulePath` 导致覆盖升级异常等问题。
+  - 去除安装时暴力 `pm clear` 清除 KernelSU / APatch 管理器全部数据的危险逻辑。
+  - `service.sh` 同步 R1 依赖检查、自动确保日志目录存在、去除 bashism 语法。
+  - 收敛安装和启动权限：移除递归 `7777`（SUID/SGID 全员可写），改为安全权限（目录/可执行 `0755`，普通文件 `0644`，`config.yaml` `0600`）。
+- **面板与自定义背景优化**：
+  - 修复全屏裁剪/预览时旋转屏幕或切换深浅色覆盖底层背景的 `refresh()` Bug。
+  - IndexedDB 改为直接存 `Blob` + `ObjectURL`（兼容读取旧版 Base64 数据），支持 `createImageBitmap` 解码降内存与 WebP 编码失败自动回退 JPEG，并增加卡片毛玻璃效果提升文字可读性。
+  - 修复 `Initialization.js` 在未知 WebView UA 下直接抛异常白屏的问题。
+  - 合并为**单步离线面板更新脚本** `SFM-20261223.sh`：无论当前是原版/R1、`v20261222` 还是 `v20261222.1`，均可一步升级并支持回退。
+- **项目工程化与自动化发布**：
+  - 所有文本源码、配置、面板、测试和构建脚本纳入 Git 管理，通过 GitHub Actions 自动测试、构建完整模块 ZIP、单步 `.sh` 脚本与 `SHA256SUMS.txt`。
 
 ## 选择下载
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 | 下载 [全屏版完整模块 ZIP](https://github.com/Wodecj/sfm/releases/download/v20261222.1/SFM-20261222.1.zip)，先阅读[安装注意事项](#完整模块安装前)。装好后无需再运行脚本。 |
-| 已有原版或 R1，面板没有「背景」入口 | 下载 [① 自定义背景脚本](https://github.com/Wodecj/sfm/releases/download/v20261222/SFM-20261222.sh) 和 [② 全屏版脚本](https://github.com/Wodecj/sfm/releases/download/v20261222.1/SFM-20261222.1.sh)，依次执行。 |
-| 已有 v20261222 自定义背景版 | 只下载 [② 全屏版脚本](https://github.com/Wodecj/sfm/releases/download/v20261222.1/SFM-20261222.1.sh)，从第 ② 步开始。 |
-| 已有 v20261222.1 全屏版 | 无需更新，直接打开「背景」调整显示方式。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)，在 Magisk / KernelSU / APatch 中刷入。 |
+| 仅更新管理面板（不覆盖模块配置与脚本） | 下载单步脚本 [SFM-20261223.sh](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.sh)，支持从原版/R1、`v20261222`、`v20261222.1` 直接一步升级。 |
 
-请从对应的 [Release 页面](https://github.com/Wodecj/sfm/releases) 核对文件的 SHA-256。各版模块 ID 均为 `SingBox_For_Magisk`。GitHub 自动生成的 Source code 压缩包只含仓库说明，无法刷入。
+请从对应 [Release 页面](https://github.com/Wodecj/sfm/releases) 的 `SHA256SUMS.txt` 核对文件校验值。GitHub 自动生成的 Source code 压缩包仅含仓库源码，无法直接刷入。
 
-## 修改背景
+## 只更新面板（单步升级与回退）
 
-1. 在主页或「出站设置」底部点击「背景」，打开「主题背景」。
-2. 选择海洋、森林、晚霞，或导入不超过 20 MiB 的本地图片。面板保存静态副本，长边最多 2560 像素。
-3. 默认「裁剪铺满」会保留图片比例，超出屏幕的部分会被裁掉。点击「调整裁剪位置」可拖动图片、双指缩放或使用滑杆放大至 4 倍。要保留整张图片可选「完整显示」，允许变形时可选「拉伸铺满」。
-4. 分别调节背景遮罩和卡片不透明度，点击「保存并应用」。要恢复原始外观，点击「恢复默认」后保存。
-
-从上一版升级时，原有「完整显示」会先按「裁剪铺满」显示。可手动切回「完整显示」并保存。原有裁剪位置、缩放比例和拉伸模式会保留。
-
-背景功能参考 [ClashMetaForAndroid](https://github.com/Wodecj/ClashMetaForAndroid)。图片由当前面板在本地处理。App 和浏览器分别保存设置，切换访问地址或清除站点数据后可能需要重新选择。若 App 无法唤起相册，可用浏览器打开本机面板并在浏览器内使用。
-
-## 只更新面板
-
-将所需的 `.sh` 文件按原名保存到手机内部存储的 Download 目录。核对校验值后，在临时授权 Root 的 Termux 中执行。脚本只备份并替换 `/data/adb/sfm/src/maho/index.html.gz`，不改订阅、代理设置或配套 APK。
-
-**① 原版或 R1 升级到自定义背景版**
+将 `SFM-20261223.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
 
 ```sh
-su -c 'sh /sdcard/Download/SFM-20261222.sh'
+# 1. 检查当前面板版本（只读，不修改文件）
+su -c 'sh /sdcard/Download/SFM-20261223.sh check'
+
+# 2. 一步升级（自动备份更新前版本）
+su -c 'sh /sdcard/Download/SFM-20261223.sh'
+
+# 3. 如需回退到更新前版本
+su -c 'sh /sdcard/Download/SFM-20261223.sh restore'
 ```
 
-看到 `SFM_UPDATED` 或 `SFM_ALREADY_UPDATED` 后再做第 ② 步。已有自定义背景版的设备可跳过第 ① 步。
+## 本地开发、测试与构建
 
-**② 自定义背景版升级到全屏版**
+本仓库无需任何第三方 npm 依赖（仅需 Node.js >= 20）：
 
 ```sh
-su -c 'sh /sdcard/Download/SFM-20261222.1.sh'
+# 运行全部自动化测试
+npm test
+
+# 仅构建单步面板更新脚本（dist/SFM-<version>.sh）
+npm run build:panel-script
+
+# 构建完整模块包 + 单步脚本 + SHA256SUMS.txt
+# 首次运行会自动下载并校验 SHA-256 的原版底包 SFM-202408160739.zip 到 vendor/
+npm run build
 ```
 
-看到 `SFM_UPDATED` 或 `SFM_ALREADY_UPDATED` 后刷新面板即可，无需重启手机。若出现 `SFM_ERROR`，请停止并核对当前版本及备份。脚本遇到不匹配的文件时会停止，避免覆盖自定义改动。
+## 目录结构
 
-### 检查面板版本
+- `module/`：Magisk / KernelSU / APatch 模块脚本、规则集与默认配置
+- `panel/`：管理面板 `index.html`（含全屏自定义背景）与 `Initialization.js` 源码
+- `scripts/`：零依赖确定性构建脚本与单步面板脚本生成器
+- `tests/`：Node.js 自动化测试套件
+- `.github/workflows/`：CI 测试与 Tag 自动构建发布流水线
 
-以下命令只检查文件，不会安装更新。
+## 安装前注意事项
 
-```sh
-su -c 'sh /sdcard/Download/SFM-20261222.1.sh check'
-```
-
-`SFM_FULLSCREEN` 表示已是全屏版，`SFM_THEME` 表示可以执行第 ② 步。全屏版脚本只识别这两个版本。原版或 R1 可改用 `SFM-20261222.sh check` 检查，输出 `SFM_BASE` 时从第 ① 步开始。
-
-### 回退面板
-
-每个脚本单独保存更新前的面板。仅当对应备份存在且校验通过时才能回退。直接安装完整包不会生成这些备份。
-
-从全屏版退回自定义背景版，使用备份 `/data/adb/sfm-panel-before-20261222-fullscreen.gz`。
-
-```sh
-su -c 'sh /sdcard/Download/SFM-20261222.1.sh restore'
-```
-
-如需继续退回原版或 R1 面板，使用备份 `/data/adb/sfm-panel-before-20261222.gz`。
-
-```sh
-su -c 'sh /sdcard/Download/SFM-20261222.sh restore'
-```
-
-操作完成后刷新面板，并关闭 Termux 的临时 Root 授权。
-
-## 完整模块安装前
-
-适用于 ARM64 设备。请先备份重要数据和已有模块配置，在 Termux 中分别运行 `node -v` 和 `aapt v`，确认都能显示版本号。需要安装依赖时可参考 [Termux 软件包管理文档](https://github.com/termux/termux-packages/wiki/Package-Management)。
-
-各版完整模块均保留原版的 Root 后台服务、递归 `7777` 权限设置、配套 APK 安装选项和网络转发逻辑。首次使用请修改默认口令，保持管理面板仅在本机访问。请在了解风险并信任包内程序后再安装。
-
-## R1 的验证范围
-
-R1 只修改了 `customize.sh`。当 Magisk 安装进程看不到 Termux 的私有目录时，R1 会报告检查失败。它不会关闭 Android 应用隔离。详见 [R1 安装说明](https://github.com/Wodecj/sfm/releases/tag/v202408160739.1)。
-
-在 Redmi K50、Android 14、Magisk 31.1 上，从已授权的 Termux 安装 R1 后，模块显示环境正常，本机管理页面返回 HTTP 200。未验证代理转发及其他机型。
+- 适用于 ARM64 设备，当前版本仍依赖 Termux 中的 `nodejs` 和 `aapt`（请在 Termux 中运行 `node -v` 和 `aapt v` 确认正常）。
+- 首次使用请立即修改默认口令 `node`，避免将管理面板暴露到公网或不可信局域网。
+- 安装前请备份 `/data/adb/sfm` 中的重要订阅和配置。
 
 ## 历史版本
 
-版本号采用日期加当日修订号。当天首版用 `v20261222`，后续依次用 `v20261222.1`、`v20261222.2`、`v20261222.3`。每个版本对应一个独立提交。
+版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
-- [20261222 自定义背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222)
-- [202408160739.1 修复版 R1](https://github.com/Wodecj/sfm/releases/tag/v202408160739.1)
-- [202408160739 原版](https://github.com/Wodecj/sfm/releases/tag/v202408160739)
+- [v20261222.1 全屏背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222.1)
+- [v20261222 自定义背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222)
+- [v202408160739.1 修复版 R1](https://github.com/Wodecj/sfm/releases/tag/v202408160739.1)
+- [v202408160739 原版](https://github.com/Wodecj/sfm/releases/tag/v202408160739)

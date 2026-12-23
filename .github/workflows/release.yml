@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify version and tag
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./version.json').version")
+          CHANNEL=$(node -p "require('./version.json').channel || ''")
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            if [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
+              echo "Tag ${GITHUB_REF_NAME} does not match version.json (v${VERSION})" >&2
+              exit 1
+            fi
+          fi
+
+      - name: Check POSIX shell syntax
+        run: |
+          sh -n module/customize.sh
+          sh -n module/service.sh
+          sh -n module/post-fs-data.sh
+          sh -n module/uninstall.sh
+
+      - name: Build full module ZIP, single-step panel script, and SHA256SUMS
+        run: npm run build
+
+      - name: Validate generated panel script syntax
+        run: sh -n "dist/SFM-${{ steps.meta.outputs.version }}.sh"
+
+      - name: Run full automated tests (including built artifacts)
+        run: npm test
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="${{ steps.meta.outputs.version }}"
+          NOTES_FILE="dist/release-notes.md"
+          {
+            echo "## SFM ${VER} (${{ steps.meta.outputs.channel }})"
+            echo ""
+            echo "### 文件列表"
+            echo "- \`SFM-${VER}.zip\`：完整模块包（ARM64，适用于 Magisk / KernelSU / APatch）。"
+            echo "- \`SFM-${VER}.sh\`：单步离线面板更新脚本（支持从原版 202408160739 / R1 / 20261222 / 20261222.1 一步升级，支持 \`check\` / \`install\` / \`restore\`）。"
+            echo "- \`SHA256SUMS.txt\`：以上产物的 SHA-256 校验文件。"
+            echo ""
+            echo "### SHA-256"
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > "${NOTES_FILE}"
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" \
+              "dist/SFM-${VER}.zip" \
+              "dist/SFM-${VER}.sh" \
+              "dist/SHA256SUMS.txt" \
+              --clobber
+          else
+            gh release create "${TAG}" \
+              "dist/SFM-${VER}.zip" \
+              "dist/SFM-${VER}.sh" \
+              "dist/SHA256SUMS.txt" \
+              --title "SFM ${VER}" \
+              --notes-file "${NOTES_FILE}"
+          fi

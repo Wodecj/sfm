@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readZip } from '../scripts/zip-utils.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+test('version.json has valid release metadata', () => {
+  const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8'));
+  assert.match(meta.version, /^\d{8}(\.\d+)?$/);
+  assert.ok(Number.isInteger(meta.versionCode) && meta.versionCode >= 9);
+  assert.equal(meta.moduleId, 'SingBox_For_Magisk');
+  assert.equal(meta.basePackage.sha256.length, 64);
+  assert.ok(Array.isArray(meta.knownPanelHashes) && meta.knownPanelHashes.length >= 3);
+});
+
+test('customize.sh fixes all P0 shell bugs and drops 7777 permissions', () => {
+  const sh = fs.readFileSync(path.join(ROOT, 'module/customize.sh'), 'utf8');
+  assert.doesNotMatch(sh, /\r\n/, 'customize.sh must use LF line endings');
+  assert.doesNotMatch(sh, /\bgoto\b/, 'customize.sh must not use invalid POSIX goto');
+  assert.doesNotMatch(sh, /\b7777\b/, 'customize.sh must not set SUID/SGID world-writable 7777');
+  assert.doesNotMatch(sh, /\$\{BUSYBOX\}/, 'customize.sh must use BOXPATH instead of undefined BUSYBOX');
+  assert.doesNotMatch(sh, /pm clear me\.weishu\.kernelsu/, 'must not wipe KernelSU manager data');
+  assert.doesNotMatch(sh, /pm clear me\.bmax\.apatch/, 'must not wipe APatch manager data');
+  assert.match(sh, /modulePath/, 'must persist modulePath for future incremental updates');
+  assert.match(sh, /set_perm "\$\{DATADIR\}\/src\/config\.yaml" 0 0 0600/, 'config.yaml should be 0600');
+  assert.match(sh, /grep -Eq "\^\$1\[\[:space:\]\]"/, 'must match exact Android package name');
+});
+
+test('service.sh syncs R1 checks, ensures LOGDIR, and drops bashisms', () => {
+  const sh = fs.readFileSync(path.join(ROOT, 'module/service.sh'), 'utf8');
+  assert.doesNotMatch(sh, /\r\n/, 'service.sh must use LF line endings');
+  assert.doesNotMatch(sh, /(?:^|[;\s])\[\[\s/, 'service.sh must avoid [[ bashism under #!/bin/sh');
+  assert.doesNotMatch(sh, /==/, 'service.sh must use POSIX = instead of ==');
+  assert.match(sh, /mkdir -p "\$\{LOGDIR\}"/, 'service.sh must ensure LOGDIR exists before redirecting stderr');
+  assert.match(sh, /nodejs\(-lts\|-current\)\?/, 'service.sh must match nodejs-lts/nodejs-current packages');
+  assert.match(sh, /grep -Eq "\^\$\{TERMUXPKGNAME\}\[\[:space:\]\]"/, 'service.sh must match exact com.termux package');
+});
+
+test('baseConfig.yaml replaces dead 404/v4 rule_set URLs and uses non-free-data default', () => {
+  const yaml = fs.readFileSync(path.join(ROOT, 'module/sfm/src/baseConfig.yaml'), 'utf8');
+  assert.doesNotMatch(yaml, /UptonEdward\/sing-geosite/, 'must not contain dead UptonEdward URLs');
+  assert.doesNotMatch(yaml, /Yuu518\/sing-box-rules/, 'must not contain incompatible SRS v4 Yuu518 URLs');
+  assert.doesNotMatch(yaml, /CHIZI-0618\/v2ray-rules-dat/, 'must upgrade outdated CHIZI-0618 URLs');
+
+  const urls = yaml.match(/https:\/\/raw\.githubusercontent\.com\/[^\s]+/g) || [];
+  assert.equal(urls.length, 11, 'all 11 remote rule_set URLs should be present');
+  for (const u of urls) {
+    assert.ok(u.startsWith('https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/'), `Expected MetaCubeX SRS v2 URL, got ${u}`);
+  }
+
+  assert.match(yaml, /default_mode:\s*规则模式-我不免流-FakeIP/, 'default_mode should be non-free-data FakeIP');
+  assert.match(yaml, /tag: outbound-unknown[\s\S]*?detour: 本机直连/, 'outbound-unknown should detour via 本机直连');
+});
+
+test('built ZIP archive (if present in dist/) has clean entries, UTF-8 names, and safe modes', () => {
+  const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8'));
+  const zipPath = path.join(ROOT, 'dist', `SFM-${meta.version}.zip`);
+  if (!fs.existsSync(zipPath)) return;
+
+  const entries = readZip(fs.readFileSync(zipPath));
+  assert.ok(entries.has('module.prop'));
+  assert.ok(entries.has('customize.sh'));
+  assert.ok(entries.has('service.sh'));
+  assert.ok(entries.has('sfm/singBox'));
+  assert.ok(entries.has('sfm/bundle'));
+  assert.ok(entries.has('sfm/src/baseConfig.yaml'));
+  assert.ok(entries.has('sfm/src/maho/index.html.gz'));
+  assert.ok(entries.has('sfm/src/maho/Initialization.js.gz'));
+  assert.ok(entries.has('sfm/src/log/'));
+  assert.ok(entries.has('sfm/RuleProviders/大陆相关-域名.srs'));
+  assert.ok(!entries.has('sfm/RuleProviders/哔哩哔哩-域名.srs'), 'unused legacy Bilibili SRS should be removed');
+
+  const prop = entries.get('module.prop').data.toString('utf8');
+  assert.match(prop, new RegExp(`^version=${meta.version.replace('.', '\\.')}$`, 'm'));
+  assert.match(prop, new RegExp(`^versionCode=${meta.versionCode}$`, 'm'));
+
+  for (const [name, e] of entries) {
+    assert.notEqual(e.mode & 0o7777, 0o7777, `${name} must not have 7777 permissions`);
+  }
+});
