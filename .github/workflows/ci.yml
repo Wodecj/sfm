@@ -33,5 +33,14 @@ jobs:
           VERSION=$(node -p "require('./version.json').version")
           sh -n "dist/SFM-${VERSION}.sh"
 
-      - name: Run full automated test suite (including live backend integration tests)
+      - name: Setup official sing-box v1.14.10 (linux-amd64) for real config verification
+        run: |
+          mkdir -p vendor/sing-box-linux
+          curl -fSL https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-amd64.tar.gz -o vendor/sing-box-linux.tar.gz
+          tar -xzf vendor/sing-box-linux.tar.gz -C vendor/sing-box-linux
+          chmod +x vendor/sing-box-linux/sing-box-1.14.10-linux-amd64/sing-box
+          vendor/sing-box-linux/sing-box-1.14.10-linux-amd64/sing-box version
+          echo "SING_BOX_BIN=$PWD/vendor/sing-box-linux/sing-box-1.14.10-linux-amd64/sing-box" >> "$GITHUB_ENV"
+
+      - name: Run full automated test suite (including live backend and real sing-box v1.14.10 check)
         run: npm test

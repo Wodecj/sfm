@@ -1,5 +1,16 @@
 # 更新日志（Changelog）
 
+## [v20261223.3] - P2-1 升级官方 sing-box v1.14.10 核心与标准配置编译层
+
+- **升级核心至官方 `SagerNet/sing-box v1.14.10`（ARM64 / Go 1.26）**：彻底摆脱 2024 年 `1.10.0-alpha.29` 魔改内核，支持新版协议（含 **AnyTLS**）、新版 SRS v1–v4 规则集以及近两年的路由/性能/安全更新。
+- **新增标准 `sing-box 1.14` 配置编译层（零警告、向后兼容现有面板）**：
+  - 保留管理面板对 `baseConfig.yaml` 的完整编辑兼容性，写入 `box.json` 时自动将旧魔改字段无损编译为官方 `sing-box 1.14` 标准配置：
+    - **自动展开 `outbound_providers`**：直接读取 `./ProxyProviders/*.json` 节点并按 `providers` / `includes` / `excludes` / `types` / `ports` 解析进 `selector` / `urltest`，不再依赖魔改内核的 `outbound_providers` 字段；旧式 `wireguard` 出站自动迁移至 1.14 `endpoints`。
+    - **DNS 全面迁移至 1.14 新格式**：自动转换为 `type: hosts / udp / https / tcp / fakeip` 类型化服务器、补齐 `domain_resolver` 与 `route.default_domain_resolver`、`rcode://` 转为 `action: predefined`、剥离已废弃的 `independent_cache` 与魔改 `fallback_rules`。
+    - **路由与入站迁移至 Rule Actions**：入站去掉已废弃的 `sniff` 字段，路由自动注入 `action: sniff`、`action: hijack-dns`、`action: reject`，展开多值 `clash_mode` 数组，并移除远程 `rule_set` 不允许的 `path` 字段。
+- **订阅解析器新增 `AnyTLS` 支持**：同时支持原生链接 `anytls://...` 与 Clash YAML `type: anytls` 节点；订阅更新后自动防抖热重载核心，立即生效。
+- **真内核 CI 校验**：本地测试与 GitHub Actions 均使用真实 `sing-box v1.14.10 check` 验证编译产物（0 错误、0 弃用警告）。
+
 ## [v20261223.2] - 支持 Magisk / KernelSU 在线更新与自动发布说明
 
 - **Magisk / KernelSU / APatch 在线更新支持**：在 `module.prop` 中新增 `updateJson`，并在仓库根目录提供 [update.json](https://raw.githubusercontent.com/Wodecj/sfm/main/update.json)。刷入本版后，后续有新版本时模块管理器会自动显示「更新」按钮，支持一键在线下载更新并预览更新日志。

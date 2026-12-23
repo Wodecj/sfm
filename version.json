@@ -1,7 +1,7 @@
 {
-  "version": "20261223.2",
-  "versionCode": 11,
-  "channel": "P1",
+  "version": "20261223.3",
+  "versionCode": 12,
+  "channel": "P2-1",
   "moduleId": "SingBox_For_Magisk",
   "moduleName": "神秘啊神秘",
   "author": "Puer_Nya (Community Maintained by Wodecj)",
@@ -11,6 +11,13 @@
     "filename": "SFM-202408160739.zip",
     "url": "https://github.com/Wodecj/sfm/releases/download/v202408160739/SFM-202408160739.zip",
     "sha256": "fdc6ec6824fa7345cf8f35c14535db5fa348e7c8d053d804b81b724f2f8ca0c5"
+  },
+  "singBoxCore": {
+    "version": "1.14.10",
+    "filename": "sing-box-1.14.10-android-arm64.tar.gz",
+    "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-android-arm64.tar.gz",
+    "sha256": "f0ba978bec169b8b1672c5c184915cf56de5f74507198c539866fe85048f0386",
+    "binaryPath": "sing-box-1.14.10-android-arm64/sing-box"
   },
   "patchBackend": true,
   "removeLegacyUnusedSrs": [

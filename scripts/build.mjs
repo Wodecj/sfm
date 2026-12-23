@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { deterministicGzip, readZip, writeZip } from './zip-utils.mjs';
+import { deterministicGzip, extractFileFromTarGz, readZip, writeZip } from './zip-utils.mjs';
 import { generatePanelScript } from './generate-panel-script.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -35,24 +35,28 @@ function walkFiles(dir, prefix = '') {
   return out;
 }
 
-function ensureBaseZip(meta) {
+function ensureVerifiedDownload({ filename, url, sha256: expectedSha }) {
   fs.mkdirSync(VENDOR_DIR, { recursive: true });
-  const basePath = path.join(VENDOR_DIR, meta.basePackage.filename);
-  if (!fs.existsSync(basePath)) {
-    console.log(`Downloading base package ${meta.basePackage.url} ...`);
-    const args = ['-fSL', meta.basePackage.url, '-o', basePath];
+  const filePath = path.join(VENDOR_DIR, filename);
+  if (!fs.existsSync(filePath)) {
+    console.log(`Downloading ${url} ...`);
+    const args = ['-fSL', url, '-o', filePath];
     const proxy = process.env.HTTPS_PROXY || process.env.HTTP_PROXY;
     if (proxy) args.unshift('-x', proxy);
     execFileSync('curl', args, { stdio: 'inherit' });
   }
-  const buf = fs.readFileSync(basePath);
+  const buf = fs.readFileSync(filePath);
   const actual = sha256(buf);
-  if (actual !== meta.basePackage.sha256) {
+  if (actual !== expectedSha) {
     throw new Error(
-      `Base package SHA-256 mismatch!\n  Expected: ${meta.basePackage.sha256}\n  Actual:   ${actual}`
+      `SHA-256 mismatch for ${filename}!\n  Expected: ${expectedSha}\n  Actual:   ${actual}`
     );
   }
   return buf;
+}
+
+function ensureBaseZip(meta) {
+  return ensureVerifiedDownload(meta.basePackage);
 }
 
 function isExecutableEntry(rel) {
@@ -113,6 +117,21 @@ async function main() {
     // Remove unused legacy SRS files listed in version.json
     for (const deadPath of meta.removeLegacyUnusedSrs || []) {
       entries.delete(deadPath);
+    }
+
+    // Upgrade singBox core binary if singBoxCore is configured in version.json
+    if (meta.singBoxCore) {
+      const coreArchive = ensureVerifiedDownload(meta.singBoxCore);
+      const coreBin = extractFileFromTarGz(coreArchive, meta.singBoxCore.binaryPath);
+      entries.set('sfm/singBox', {
+        name: 'sfm/singBox',
+        data: coreBin,
+        isDir: false,
+        mode: 0o100755,
+      });
+      console.log(
+        `Upgraded sfm/singBox -> official SagerNet/sing-box v${meta.singBoxCore.version} (${(coreBin.length / 1024 / 1024).toFixed(2)} MiB)`
+      );
     }
 
     // Apply P1 backend patcher when enabled in version.json

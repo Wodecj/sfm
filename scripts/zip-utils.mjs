@@ -180,3 +180,39 @@ export function writeZip(entries) {
 
   return Buffer.concat([...localParts, cdBuf, eocd]);
 }
+
+/**
+ * Pure Node.js extractor for a single file inside a `.tar.gz` archive.
+ * Supports standard POSIX/USTAR tar headers + GNU LongLink ('L') if present.
+ */
+export function extractFileFromTarGz(tarGzBuf, targetPath) {
+  const tar = zlib.gunzipSync(tarGzBuf);
+  let off = 0;
+  let longName = '';
+
+  while (off + 512 <= tar.length) {
+    const hdr = tar.subarray(off, off + 512);
+    if (hdr.every((b) => b === 0)) break;
+
+    const rawName = hdr.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
+    const prefix = hdr.subarray(345, 500).toString('utf8').replace(/\0.*$/, '');
+    const sizeOct = hdr.subarray(124, 136).toString('ascii').replace(/\0.*$/, '').trim();
+    const size = parseInt(sizeOct || '0', 8);
+    const typeFlag = String.fromCharCode(hdr[156] || 48);
+
+    const dataStart = off + 512;
+    const dataEnd = dataStart + size;
+    const entryName = longName || (prefix ? `${prefix}/${rawName}` : rawName);
+    longName = '';
+
+    if (typeFlag === 'L') {
+      longName = tar.subarray(dataStart, dataEnd).toString('utf8').replace(/\0.*$/, '');
+    } else if ((typeFlag === '0' || typeFlag === '\0') && (entryName === targetPath || entryName.endsWith(`/${targetPath}`))) {
+      return Buffer.from(tar.subarray(dataStart, dataEnd));
+    }
+
+    off = dataStart + Math.ceil(size / 512) * 512;
+  }
+
+  throw new Error(`Entry "${targetPath}" not found in tar.gz archive`);
+}

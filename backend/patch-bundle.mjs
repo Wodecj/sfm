@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import vm from 'node:vm';
+import { compileToSingBox114 } from './singbox114-compiler.mjs';
 
 export const EXPECTED_BUNDLE_SHA256 =
   'af5c3fe1fd521f276b3a749e9426a6ac9a75c407ab11530c4e3ca8eda4b378f0';
@@ -294,6 +295,62 @@ export function patchBundle(rawBundle, { version }) {
 })();`;
 
   code = replaceExact(code, 'q.put("/box/config",L,p_);', bgApiSnippet, 'register /api/maho/background routes');
+
+  // 20. P2-1: Official sing-box 1.14+ support (compile box.json, AnyTLS parsers, reload hook)
+  code = replaceExact(
+    code,
+    'Ao=new Set(["http","socks","shadowsocks","shadowsocksr","vmess","vless","trojan","shadowtls","hysteria","hysteria2","wireguard","tuic","ssh","tor"])',
+    'Ao=new Set(["http","socks","shadowsocks","shadowsocksr","vmess","vless","trojan","shadowtls","hysteria","hysteria2","wireguard","tuic","ssh","tor","anytls"])',
+    'allow anytls outbound type in Ao'
+  );
+
+  // Native URI parser: anytls://password@host:port?sni=...&insecure=1&alpn=h2#name
+  const nativeAnytlsHelper = `var sfmParseAnytlsUri=async(e="",t={})=>{let u=new URL(e),host=u.hostname.replace(/^\\[|\\]$/g,""),port=parseInt(u.port||"443",10),pwd=decodeURIComponent(u.username||""),tag=decodeURIComponent((u.hash||"").slice(1))||\`\${host}:\${port}\`,q=u.searchParams,sni=q.get("sni")||q.get("peer")||host,insecure=q.get("insecure")==="1"||q.get("allowInsecure")==="1",alpn=q.get("alpn");let out={tag,type:"anytls",server:host,server_port:port,password:pwd,tls:{enabled:!0,server_name:sni,...(insecure?{insecure:!0}:{}),...(alpn?{alpn:alpn.split(",").filter(Boolean)}:{})}};return out};`;
+  code = replaceExact(
+    code,
+    'case"tuic":{c=tn(Sm,a,e,n,p,r);break}}',
+    'case"tuic":{c=tn(Sm,a,e,n,p,r);break}case"anytls":{c=tn(sfmParseAnytlsUri,a,e,n,p,r);break}}',
+    'add anytls to NativeParser switch'
+  );
+  code = replaceExact(
+    code,
+    'var Tm=async(e={},t={})=>{',
+    `${nativeAnytlsHelper}var Tm=async(e={},t={})=>{`,
+    'define sfmParseAnytlsUri helper'
+  );
+
+  // Clash YAML parser: type: anytls
+  const clashAnytlsHelper = `var sfmParseAnytlsClash=async(e={})=>{let alpn=Array.isArray(e.alpn)?e.alpn:typeof e.alpn==="string"?e.alpn.split(",").filter(Boolean):void 0;let out={tag:\`\${e.name}\`,type:"anytls",server:\`\${e.server}\`,server_port:parseInt(\`\${e.port}\`,10),password:\`\${e.password||""}\`,tls:{enabled:!0,server_name:\`\${e.sni||e.servername||e.server}\`,...(e["skip-cert-verify"]?{insecure:!0}:{}),...(alpn&&alpn.length?{alpn}:{})}};if(e["idle-session-check-interval"])out.idle_session_check_interval=\`\${e["idle-session-check-interval"]}s\`.replace(/ss$/,"s");if(e["idle-session-timeout"])out.idle_session_timeout=\`\${e["idle-session-timeout"]}s\`.replace(/ss$/,"s");if(Number.isInteger(e["min-idle-session"]))out.min_idle_session=e["min-idle-session"];return out};`;
+  code = replaceExact(
+    code,
+    'case"wireguard":c=kt(Bm,a,e,n,s,r);break}',
+    'case"wireguard":c=kt(Bm,a,e,n,s,r);break;case"anytls":c=kt(sfmParseAnytlsClash,a,e,n,s,r);break}',
+    'add anytls to ClashParser switch'
+  );
+  code = replaceExact(
+    code,
+    'var gE=[',
+    `${clashAnytlsHelper}var gE=[`,
+    'define sfmParseAnytlsClash helper'
+  );
+
+  // Compile box.json into official sing-box 1.14 schema right inside Bf()
+  const compilerFnSrc = `var sfmCompileSingBox114=${compileToSingBox114.toString()};`;
+  code = replaceExact(
+    code,
+    'Bf=async()=>{try{(0,lt.writeFileSync)(mo,JSON.stringify(h,null,2),{flag:"w",encoding:"utf8"})}catch(e){throw`\\u6A21\\u5757\\u5DE5\\u4F5C\\u914D\\u7F6E\\u5199\\u5165\\u5931\\u8D25\\uFF0C\\u9519\\u8BEF\\u4FE1\\u606F\\u662F\\uFF1A${e}`}}',
+    `sfmCompile114=${compileToSingBox114.toString()},Bf=async()=>{try{let out=sfmCompile114(h,xe,lt,require("path"));(0,lt.writeFileSync)(mo,JSON.stringify(out,null,2),{flag:"w",encoding:"utf8"})}catch(e){throw\`\\u6A21\\u5757\\u5DE5\\u4F5C\\u914D\\u7F6E\\u5199\\u5165\\u5931\\u8D25\\uFF0C\\u9519\\u8BEF\\u4FE1\\u606F\\u662F\\uFF1A\${e}\`}}`,
+    'compile box.json to official sing-box 1.14 schema in Bf()'
+  );
+  void compilerFnSrc;
+
+  // Replace PuerNya Clash API /providers/proxies reload with debounced official sing-box restart
+  code = replaceExact(
+    code,
+    'bh=e=>{let{port:t,secret:r,tls:n,sni:i}=Yr,a="http",o="127.0.0.1";n&&(a="https",i!==""&&(o=i)),ja.put(`${a}://${o}:${t}/providers/proxies/${encodeURIComponent(e)}`,"",{headers:{Authorization:`Bearer ${r}`}}).catch(()=>{})}',
+    'sfmReloadTimer=null,bh=()=>{if(de===0&&we){clearTimeout(sfmReloadTimer);sfmReloadTimer=setTimeout(()=>{de===0&&we&&s4().catch(err=>H(err))},1500)}}',
+    'replace PuerNya Clash provider reload with debounced restart for official sing-box 1.14'
+  );
 
   // Verify patched bundle parses with zero JS syntax errors!
   new vm.Script(code, { filename: 'sfm/bundle' });
