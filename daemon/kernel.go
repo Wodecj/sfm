@@ -25,9 +25,9 @@ type KernelController struct {
 	cmd         *exec.Cmd
 	guardActive bool
 	guardBusy   bool
-	stopCPU     chan struct{}
-	stopAP      chan struct{}
-	stopTProxy  chan struct{}
+	stopCPU      chan struct{}
+	stopAP       chan struct{}
+	stopTProxyCh chan struct{}
 	tproxyV4    []string
 	tproxyV6    []string
 	tproxyPort  int
@@ -855,10 +855,10 @@ func (k *KernelController) startTProxy(port, mark int, ipv6, apMode bool) error 
 
 	ch := make(chan struct{})
 	k.mu.Lock()
-	if k.stopTProxy != nil {
-		close(k.stopTProxy)
+	if k.stopTProxyCh != nil {
+		close(k.stopTProxyCh)
 	}
-	k.stopTProxy = ch
+	k.stopTProxyCh = ch
 	k.tproxyOn = true
 	k.tproxyPort = port
 	k.tproxyMark = mark
@@ -910,8 +910,8 @@ func (k *KernelController) startTProxy(port, mark int, ipv6, apMode bool) error 
 
 func (k *KernelController) stopTProxy() {
 	k.mu.Lock()
-	ch := k.stopTProxy
-	k.stopTProxy = nil
+	ch := k.stopTProxyCh
+	k.stopTProxyCh = nil
 	k.tproxyOn = false
 	if k.rt.APMode == "tproxy" {
 		k.rt.APEnabled = false
