@@ -43,6 +43,8 @@ html.sfm-themed #app>.outside .otitle{color:var(--main-color)}
 html.sfm-themed #app .settings-outside{background-color:#061f3820}
 html.sfm-themed #app :is(select,textarea,input[type=text]){color:var(--sfm-ink)}
 html.sfm-themed #app .inside select option{background:rgb(var(--sfm-base))}
+#sfm-sec-warn{position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:10px;max-width:min(94vw,520px);padding:10px 14px;border-radius:14px;background:#7c2d12f2;color:#fff7ed;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px #00000040}
+#sfm-sec-warn button{flex:none;border:0;border-radius:8px;padding:4px 10px;background:#ffffff24;color:#fff;font:600 12px/1.2 system-ui,sans-serif;cursor:pointer}
 @media(prefers-color-scheme:dark){html.sfm-themed{--sfm-ink:#eff6ff;--sfm-base:14,24,35;--main-color:var(--sfm-light);--focus-color:#ffa8c6;--main-color-aa:#97c2d524;--focus-color-aa:#fad1e126}}
 </style>
 <script>
@@ -85,10 +87,62 @@ function scene(k) {
  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(art);
 }
 const art=['',scene(1),scene(2),scene(3)];
-const defaults=()=>({theme:0,veil:18,glass:68,layoutVersion:2,mode:'fill',x:.5,y:.5,z:1,image:'',blob:null,w:0,h:0});
-let saved=defaults(),draft,view,busy=false,initialFocus,db,storage='idb',warning='';
+const defaults=()=>({theme:0,veil:18,glass:68,layoutVersion:2,mode:'fill',x:.5,y:.5,z:1,image:'',blob:null,w:0,h:0,updatedAt:0});
+let saved=defaults(),draft,view,busy=false,initialFocus,db,storage='idb',warning='',serverBgApi=true;
 const fallbackKey='sfm.local.background.v1';
 const clamp=(v,l=0,h=1)=>Math.min(h,Math.max(l,v));
+function getAuthKey(){try{return localStorage.getItem('key')||''}catch{return''}}
+async function dataUrlToBlob(url){
+ const r=await fetch(url);
+ return r.blob();
+}
+async function pullServerBg(){
+ const key=getAuthKey();if(!key)return null;
+ try{
+  const res=await fetch('/api/maho/background',{headers:{authorization:key}});
+  if(res.status===404){serverBgApi=false;return null}
+  if(!res.ok)return null;
+  const data=await res.json();
+  if(!data||data.empty)return null;
+  const next={...data,blob:null};
+  if(typeof data.image==='string'&&data.image.startsWith('data:image/')&&storage==='idb'){
+   try{next.blob=await dataUrlToBlob(data.image);next.image=''}catch{}
+  }
+  return clean(next);
+ }catch{return null}
+}
+async function pushServerBg(val){
+ const key=getAuthKey();if(!key||!serverBgApi)return false;
+ try{
+  if(!val.theme&&!hasCustomImage(val)){
+   const res=await fetch('/api/maho/background',{method:'DELETE',headers:{authorization:key}});
+   if(res.status===404){serverBgApi=false;return false}
+   return res.ok;
+  }
+  const payload={theme:val.theme,veil:val.veil,glass:val.glass,layoutVersion:2,mode:val.mode,x:val.x,y:val.y,z:val.z,w:val.w,h:val.h};
+  if(val.blob){payload.image=await blobToDataUrl(val.blob)}
+  else if(val.image){payload.image=val.image}
+  const res=await fetch('/api/maho/background',{method:'PUT',headers:{authorization:key,'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(res.status===404){serverBgApi=false;return false}
+  return res.ok;
+ }catch{return false}
+}
+async function checkDefaultPassword(){
+ const key=getAuthKey();if(!key)return;
+ try{
+  if(sessionStorage.getItem('sfm.secWarnDismissed')==='1')return;
+  const res=await fetch('/api/maho',{headers:{authorization:key}});
+  if(!res.ok)return;
+  const info=await res.json();
+  if(info&&(info.defaultPassword===true||info.authorizationKey==='node')){
+   if(doc.getElementById('sfm-sec-warn'))return;
+   const bar=doc.createElement('div');bar.id='sfm-sec-warn';bar.setAttribute('role','alert');
+   bar.innerHTML='<span>安全提示：当前仍在使用默认口令 <b>node</b>，请尽快在「模块设置」中修改口令。</span><button type="button">知道了</button>';
+   bar.querySelector('button').onclick=()=>{try{sessionStorage.setItem('sfm.secWarnDismissed','1')}catch{}bar.remove()};
+   doc.body.append(bar);
+  }
+ }catch{}
+}
 const blobUrls=new Map();
 function hasCustomImage(p){return Boolean(p&&(p.blob||p.image))}
 function getBlobUrl(blob){
@@ -135,6 +189,7 @@ function clean(v) {
   Object.assign(d,{image:v.image,blob:null,w:v.w,h:v.h});
  }
  if(Number.isInteger(v.theme)&&v.theme>=0&&v.theme<=(hasCustomImage(d)?4:3))d.theme=v.theme;
+ if(Number.isFinite(v.updatedAt)&&v.updatedAt>0)d.updatedAt=v.updatedAt;
  return d;
 }
 async function store(value) {
@@ -165,6 +220,14 @@ async function init(){
   try{saved=clean(await store())}catch{warning='当前浏览器不允许本地存储。'}
  }
  render(saved);
+ pullServerBg().then(async remote=>{
+  if(remote&&(!saved.updatedAt||remote.updatedAt>saved.updatedAt||(!saved.theme&&remote.theme))){
+   saved=remote;pruneBlobUrls();
+   try{await store(saved)}catch{}
+   if(!draft)render(saved);
+  }
+ });
+ checkDefaultPassword();
 }
 function geom(a,w,h) {
  const s=Math.max(w/a.w,h/a.h)*a.z;
@@ -212,6 +275,7 @@ function update(){
   paint(thumb,{...draft,theme:i,mode:'fill',x:.5,y:.5,z:1,w:draft.w||1,h:draft.h||1});
  });
  $('pick').lastChild.textContent=hasCustomImage(draft)?'更换背景图片':'选择背景图片';
+ $('hint').textContent=getAuthKey()&&serverBgApi?'已登录时自动同步到本机后端，App 与浏览器共享；最大 20 MiB。':'图片仅保存在当前应用或浏览器，最大 20 MiB。';
  $('custom').hidden=draft.theme!==4;
  $('adjust').hidden=draft.mode!=='fill';
  for(const b of $('modes').children)b.setAttribute('aria-pressed',b.dataset.mode===draft.mode);
@@ -326,8 +390,12 @@ $('reset').onclick=()=>{
 $('apply').onclick=async()=>{
  if(busy)return;
  lock(true);
- try{await store(draft);saved=draft;lock(false);close()}
- catch{lock(false);$('msg').textContent='无法保存，请检查本地存储空间，或换一张较小的图片。'}
+ try{
+  draft.updatedAt=Date.now();
+  await store(draft);
+  await pushServerBg(draft);
+  saved=draft;lock(false);close();
+ }catch{lock(false);$('msg').textContent='无法保存，请检查本地存储空间，或换一张较小的图片。'}
 };
 const ready=init();
 const open=doc.createElement('button');open.type='button';open.id='sfm-background-open';open.innerHTML=icon+'背景';open.setAttribute('aria-label','主题背景');open.setAttribute('aria-haspopup','dialog');

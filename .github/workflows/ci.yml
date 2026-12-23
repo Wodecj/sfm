@@ -25,13 +25,13 @@ jobs:
           sh -n module/post-fs-data.sh
           sh -n module/uninstall.sh
 
-      - name: Build single-step panel script
-        run: npm run build:panel-script
+      - name: Build module ZIP and single-step panel script
+        run: npm run build
 
       - name: Validate generated panel script syntax
         run: |
           VERSION=$(node -p "require('./version.json').version")
           sh -n "dist/SFM-${VERSION}.sh"
 
-      - name: Run automated test suite
+      - name: Run full automated test suite (including live backend integration tests)
         run: npm test

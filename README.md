@@ -1,50 +1,57 @@
 # SFM 神秘模块
 
-SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码和自动化构建/测试流程纳入版本管理，并提供持续维护的社区版本。
+SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261223（P0 工程化与基础修复版）](https://github.com/Wodecj/sfm/releases/tag/v20261223)**
+当前最新版本：**[v20261223.1（P1 后端安全、稳定性与低耗电修复版）](https://github.com/Wodecj/sfm/releases/tag/v20261223.1)**
 
-## 本版改进（v20261223 / P0）
+## 本版改进（v20261223.1 / P1）
 
-- **规则源与默认配置修复**：
-  - 将 `baseConfig.yaml` 中已 404 失效的 5 个 `UptonEdward/sing-geosite`、不兼容当前内核的 `Yuu518`（SRS v4）以及停更的 `CHIZI-0618` 规则集全部统一替换为活跃维护的 `MetaCubeX/meta-rules-dat`（SRS v2）。
-  - 清理未引用的 3 个旧版 Bilibili `.srs` 冗余文件。
-  - 默认模式调整为 `规则模式-我不免流-FakeIP`，`outbound-unknown` 默认走 `本机直连`（免流模式与出站仍保留为可选项）。
-- **安装与启动脚本修复（`customize.sh` / `service.sh`）**：
-  - 修复 `customize.sh` 中无效 POSIX `goto`、未定义 `${BUSYBOX}`、无参 `kill_node`、缺失 `modulePath` 导致覆盖升级异常等问题。
-  - 去除安装时暴力 `pm clear` 清除 KernelSU / APatch 管理器全部数据的危险逻辑。
-  - `service.sh` 同步 R1 依赖检查、自动确保日志目录存在、去除 bashism 语法。
-  - 收敛安装和启动权限：移除递归 `7777`（SUID/SGID 全员可写），改为安全权限（目录/可执行 `0755`，普通文件 `0644`，`config.yaml` `0600`）。
-- **面板与自定义背景优化**：
-  - 修复全屏裁剪/预览时旋转屏幕或切换深浅色覆盖底层背景的 `refresh()` Bug。
-  - IndexedDB 改为直接存 `Blob` + `ObjectURL`（兼容读取旧版 Base64 数据），支持 `createImageBitmap` 解码降内存与 WebP 编码失败自动回退 JPEG，并增加卡片毛玻璃效果提升文字可读性。
-  - 修复 `Initialization.js` 在未知 WebView UA 下直接抛异常白屏的问题。
-  - 合并为**单步离线面板更新脚本** `SFM-20261223.sh`：无论当前是原版/R1、`v20261222` 还是 `v20261222.1`，均可一步升级并支持回退。
-- **项目工程化与自动化发布**：
-  - 所有文本源码、配置、面板、测试和构建脚本纳入 Git 管理，通过 GitHub Actions 自动测试、构建完整模块 ZIP、单步 `.sh` 脚本与 `SHA256SUMS.txt`。
+在 [v20261223（P0）](https://github.com/Wodecj/sfm/releases/tag/v20261223) 的基础上，全面修复原版 `sfm/bundle` 后端与 `handle` 的安全漏洞、崩溃 Bug 与后台高频轮询耗电问题：
+
+- **安全加固**：
+  - 修复 `WebController` 漏传 `bindHost` 监听地址导致实际监听 `0.0.0.0` / `::` 的漏洞，真正绑定到配置的 `bindHost`（默认 `127.0.0.1`），并加固 `Host` 校验防止畸形请求崩溃。
+  - 收紧 CORS 策略（不再全开放 `*`），仅允许本机回环或同源地址访问管理接口，阻断第三方网页跨站探测。
+  - 移除后端启动核心时硬编码的 `chmod 7777`，收敛为 `chmod 0755`。
+  - `/api/maho` 增加 `defaultPassword` 标记与实际版本号；当口令仍为默认 `node` 时，面板顶部自动弹出安全提醒。
+- **核心代码 Bug 修复**：
+  - 修复 TUN 热点模式（`apMode`）下 `/data/misc/net` 监听路径参数写反、`_4()` 漏传网卡名、初始路由表号未查询（`lookup -1`）导致热点转发失效的 Bug。
+  - 修复 `/dev/net/tun` 软链判断条件写反的问题。
+  - 修复删除 DNS 服务器时 `n.fallback_rules` 触发 `ReferenceError` 崩溃、清空 FakeIP `inet6_range` 时 `tempObj` 未定义崩溃。
+  - 修复 `OutputSingBoxConfig` 中 `ip_rules` 覆盖 `rules` 与 `fakeip` 数组过滤失效、Geo 更新 `n > 0` 未等待 `Promise.all`、TProxy 无限递归、启动异常无退避死循环、以及负值/非法 `:id` 越界问题。
+  - 同步更新后端内置默认模板的 11 条规则集为 `MetaCubeX/meta-rules-dat`（SRS v2）和非免流默认模式。
+- **后台降耗电与瘦身**：
+  - 去掉每 1 秒 `execSync` 调用 Termux `ps` 查 CPU，改为零子进程异步读取 `/proc/<pid>/stat`（3 秒间隔）。
+  - 去掉 TProxy 每 500 ms `execSync` 调用 `ip address`，改为零子进程 `os.networkInterfaces()`（2 秒间隔）。
+  - 去掉每 100 ms 看门狗忙轮询，改为由 `singBox` 子进程 `close` 事件驱动。
+  - `AppLabelCache` 改为非阻塞异步执行（15 秒间隔）并补齐路径引号与容错保护。
+  - 剥离 `sfm/bundle` 与 `handle` 中无源码文本的内联 sourcemap（`sfm/bundle` 从 2.30 MiB 瘦身至约 1.14 MiB）。
+- **跨端背景同步**：
+  - 新增鉴权接口 `/api/maho/background`（数据持久化在 `/data/adb/sfm/src/maho-bg/`，增量升级自动保留）。
+  - 已登录时，自定义背景在配套 App（`localhost:23333`）、KernelSU/APatch WebUI 和手机浏览器（`127.0.0.1:23333`）间自动同步，不再因清缓存或切换入口丢失。
 
 ## 选择下载
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)，在 Magisk / KernelSU / APatch 中刷入。 |
-| 仅更新管理面板（不覆盖模块配置与脚本） | 下载单步脚本 [SFM-20261223.sh](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.sh)，支持从原版/R1、`v20261222`、`v20261222.1` 直接一步升级。 |
+| 首次安装 / 完整升级到 P1（推荐） | 下载 [SFM-20261223.1.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.1/SFM-20261223.1.zip)，在 Magisk / KernelSU / APatch 中刷入（包含后端安全修复、降耗电和跨端背景同步）。 |
+| 仅更新管理面板（不含后端修复） | 下载单步脚本 [SFM-20261223.1.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.1/SFM-20261223.1.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
+| 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
 请从对应 [Release 页面](https://github.com/Wodecj/sfm/releases) 的 `SHA256SUMS.txt` 核对文件校验值。GitHub 自动生成的 Source code 压缩包仅含仓库源码，无法直接刷入。
 
 ## 只更新面板（单步升级与回退）
 
-将 `SFM-20261223.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
+将 `SFM-20261223.1.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
 
 ```sh
 # 1. 检查当前面板版本（只读，不修改文件）
-su -c 'sh /sdcard/Download/SFM-20261223.sh check'
+su -c 'sh /sdcard/Download/SFM-20261223.1.sh check'
 
 # 2. 一步升级（自动备份更新前版本）
-su -c 'sh /sdcard/Download/SFM-20261223.sh'
+su -c 'sh /sdcard/Download/SFM-20261223.1.sh'
 
 # 3. 如需回退到更新前版本
-su -c 'sh /sdcard/Download/SFM-20261223.sh restore'
+su -c 'sh /sdcard/Download/SFM-20261223.1.sh restore'
 ```
 
 ## 本地开发、测试与构建
@@ -52,23 +59,24 @@ su -c 'sh /sdcard/Download/SFM-20261223.sh restore'
 本仓库无需任何第三方 npm 依赖（仅需 Node.js >= 20）：
 
 ```sh
-# 运行全部自动化测试
-npm test
+# 构建完整模块包 + 单步脚本 + SHA256SUMS.txt
+# 首次运行会自动下载并校验 SHA-256 的原版底包 SFM-202408160739.zip 到 vendor/
+npm run build
 
 # 仅构建单步面板更新脚本（dist/SFM-<version>.sh）
 npm run build:panel-script
 
-# 构建完整模块包 + 单步脚本 + SHA256SUMS.txt
-# 首次运行会自动下载并校验 SHA-256 的原版底包 SFM-202408160739.zip 到 vendor/
-npm run build
+# 运行全部自动化测试（含 P1 后端真实 HTTP 集成测试）
+npm test
 ```
 
 ## 目录结构
 
 - `module/`：Magisk / KernelSU / APatch 模块脚本、规则集与默认配置
-- `panel/`：管理面板 `index.html`（含全屏自定义背景）与 `Initialization.js` 源码
+- `panel/`：管理面板 `index.html`（含全屏自定义背景、跨端同步与默认口令警告）与 `Initialization.js` 源码
+- `backend/`：确定性后端补丁构建器（`patch-bundle.mjs`），负责剥离 sourcemap、安全加固、Bug 修复与新 API 注入
 - `scripts/`：零依赖确定性构建脚本与单步面板脚本生成器
-- `tests/`：Node.js 自动化测试套件
+- `tests/`：Node.js 自动化测试套件（脚本、配置、面板与后端实时 HTTP 集成测试）
 - `.github/workflows/`：CI 测试与 Tag 自动构建发布流水线
 
 ## 安装前注意事项
@@ -81,6 +89,8 @@ npm run build
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261223.1 P1 后端安全与稳定性修复版](https://github.com/Wodecj/sfm/releases/tag/v20261223.1)
+- [v20261223 P0 工程化与基础修复版](https://github.com/Wodecj/sfm/releases/tag/v20261223)
 - [v20261222.1 全屏背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222.1)
 - [v20261222 自定义背景版](https://github.com/Wodecj/sfm/releases/tag/v20261222)
 - [v202408160739.1 修复版 R1](https://github.com/Wodecj/sfm/releases/tag/v202408160739.1)
