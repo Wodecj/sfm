@@ -188,11 +188,7 @@ func (a *App) handleBoxDNSServers(w http.ResponseWriter, r *http.Request) {
 		out := make([]map[string]any, 0, len(srvs))
 		for _, it := range srvs {
 			if m, ok := it.(map[string]any); ok {
-				out = append(out, map[string]any{
-					"enabled": m["enabled"],
-					"tag":     m["tag"],
-					"address": m["address"],
-				})
+				out = append(out, pickNonNil(m, "enabled", "tag", "address"))
 			}
 		}
 		a.mu.RUnlock()
@@ -475,12 +471,7 @@ func (a *App) handleBoxOutbounds(w http.ResponseWriter, r *http.Request) {
 		out := make([]map[string]any, 0, len(groups))
 		for _, it := range groups {
 			m := it.(map[string]any)
-			out = append(out, map[string]any{
-				"enabled": m["enabled"],
-				"tag":     m["tag"],
-				"type":    m["type"],
-				"loop":    m["loop"],
-			})
+			out = append(out, pickNonNil(m, "enabled", "tag", "type", "loop"))
 		}
 		a.mu.RUnlock()
 		writeJSON(w, http.StatusOK, out)

@@ -1,5 +1,11 @@
 # 更新日志（Changelog）
 
+## [v20261223.14] - 修复编辑出站页「出站嵌套」与「引用出站提供者」列表为空
+
+- **修复 Go JSON 输出 `"enabled": null` 导致前端隐藏全部出站与订阅项**：
+  - 根因定位：`baseConfig.yaml` 中省略 `enabled` 字段表示默认启用；Go 的 `map[string]any` 将缺失键序列化为 `"enabled": null`，而前端 Vue 使用 JS 解构默认值 `{ enabled = true }`（仅对 `undefined` 生效，遇到 `null` 会判定为禁用），导致「修改出站」页面的「出站嵌套」与「引用出站提供者 → 部分」均显示为空。
+  - 现统一通过 `pickNonNil` 过滤所有列表接口（`/api/subs/infos`、`/api/subs/list`、`/api/box/outbounds`、`/api/box/dns/servers`、`/api/proxies`）的空字段，缺失键直接省略而非输出 `null`，完整恢复「出站嵌套」与「引用出站提供者」列表显示。
+
 ## [v20261223.13] - 主题背景新增「子卡片与边框不透明度」独立滑块（默认 46%）
 
 - **子卡片与边框不透明度独立可调**：

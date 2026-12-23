@@ -362,6 +362,23 @@ func TestHTTPAPIEndpointsSecurityAndCRUD(t *testing.T) {
 			}
 		}
 	}
+
+	// 6. /api/subs/infos must omit nil `enabled` instead of serializing `"enabled":null`
+	// (otherwise JS `{ enabled = true }` destructuring evaluates to null/falsy and hides all outbounds & providers!)
+	app.mu.Lock()
+	app.baseCfg["outbound_providers"] = []any{
+		map[string]any{"name": "一分QQ", "type": "remote", "subLink": "https://example.com/sub"},
+	}
+	app.mu.Unlock()
+	req, _ = http.NewRequest("GET", srv.URL+"/api/subs/infos", nil)
+	req.Header.Set("authorization", "node")
+	res, _ = http.DefaultClient.Do(req)
+	var rawInfos bytes.Buffer
+	_, _ = rawInfos.ReadFrom(res.Body)
+	res.Body.Close()
+	if strings.Contains(rawInfos.String(), `"enabled":null`) {
+		t.Fatalf("/api/subs/infos must never emit \"enabled\":null, got: %s", rawInfos.String())
+	}
 }
 
 func TestClashCompatProxySynthesizesProvidersAndRules(t *testing.T) {

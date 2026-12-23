@@ -43,6 +43,18 @@ func (m orderedJSONMap) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// pickNonNil copies only present, non-nil keys from src so Go's JSON encoder omits
+// missing fields instead of emitting `null` (which breaks JS destructuring defaults like `{ enabled = true }`).
+func pickNonNil(src map[string]any, keys ...string) map[string]any {
+	out := make(map[string]any, len(keys))
+	for _, k := range keys {
+		if v, ok := src[k]; ok && v != nil {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func parseIndexParam(raw string, length int) (int, bool) {
 	idx, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || idx < 0 || idx >= length {
@@ -73,11 +85,7 @@ func (a *App) handleSubsList(w http.ResponseWriter, r *http.Request) {
 		out := make([]map[string]any, 0, len(list))
 		for _, it := range list {
 			if m, ok := it.(map[string]any); ok {
-				out = append(out, map[string]any{
-					"name":    m["name"],
-					"type":    m["type"],
-					"enabled": m["enabled"],
-				})
+				out = append(out, pickNonNil(m, "name", "type", "enabled"))
 			}
 		}
 		a.mu.RUnlock()
@@ -328,19 +336,9 @@ func (a *App) handleSubsInfos(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if asStr(m["type"]) == "remote" {
-				providers = append(providers, map[string]any{
-					"name":      m["name"],
-					"enabled":   m["enabled"],
-					"type":      m["type"],
-					"subInfo":   m["subInfo"],
-					"timeStamp": m["timeStamp"],
-				})
+				providers = append(providers, pickNonNil(m, "name", "enabled", "type", "subInfo", "timeStamp"))
 			} else {
-				providers = append(providers, map[string]any{
-					"name":    m["name"],
-					"enabled": m["enabled"],
-					"type":    m["type"],
-				})
+				providers = append(providers, pickNonNil(m, "name", "enabled", "type"))
 			}
 		}
 		outbounds := []map[string]any{}
@@ -352,12 +350,7 @@ func (a *App) handleSubsInfos(w http.ResponseWriter, r *http.Request) {
 				if !ok {
 					continue
 				}
-				outbounds = append(outbounds, map[string]any{
-					"enabled": ob["enabled"],
-					"tag":     ob["tag"],
-					"type":    ob["type"],
-					"loop":    ob["loop"],
-				})
+				outbounds = append(outbounds, pickNonNil(ob, "enabled", "tag", "type", "loop"))
 				if arr, ok := ob["includes"].([]any); ok {
 					for _, x := range arr {
 						s := asStr(x)
@@ -516,22 +509,20 @@ func (a *App) handleProxies(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			outbounds = append(outbounds, orderedEntry{
-				Key: tag,
-				Val: map[string]any{
-					"type":      typ,
-					"outbounds": list,
-					"loop":      ob["loop"],
-				},
-			})
+			val := map[string]any{
+				"type":      typ,
+				"outbounds": list,
+			}
+			if lp, ok := ob["loop"]; ok && lp != nil {
+				val["loop"] = lp
+			}
+			outbounds = append(outbounds, orderedEntry{Key: tag, Val: val})
 		} else {
-			outbounds = append(outbounds, orderedEntry{
-				Key: tag,
-				Val: map[string]any{
-					"type": typ,
-					"loop": ob["loop"],
-				},
-			})
+			val := map[string]any{"type": typ}
+			if lp, ok := ob["loop"]; ok && lp != nil {
+				val["loop"] = lp
+			}
+			outbounds = append(outbounds, orderedEntry{Key: tag, Val: val})
 		}
 	}
 	providers := []string{}
