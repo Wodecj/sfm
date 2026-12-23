@@ -192,6 +192,23 @@ async function main() {
       mode: 0o100644,
     });
 
+    // Embed freshly built open-source companion APK if present (dist/base.apk or SFM_APK_PATH)
+    const apkCandidate = process.env.SFM_APK_PATH || path.join(DIST_DIR, 'base.apk');
+    if (fs.existsSync(apkCandidate)) {
+      const apkBuf = fs.readFileSync(apkCandidate);
+      entries.set('base.apk', {
+        name: 'base.apk',
+        data: apkBuf,
+        isDir: false,
+        mode: 0o100644,
+      });
+      const standaloneApkName = `SFM-${meta.version}.apk`;
+      const standaloneApkPath = path.join(DIST_DIR, standaloneApkName);
+      fs.writeFileSync(standaloneApkPath, apkBuf);
+      artifacts.push({ name: standaloneApkName, sha: sha256(apkBuf), size: apkBuf.length });
+      console.log(`Embedded open-source companion APK: ${(apkBuf.length / 1024).toFixed(1)} KiB`);
+    }
+
     // Ensure required empty directories exist in the archive
     for (const dirName of ['sfm/src/log/', 'sfm/ProxyProviders/', 'sfm/Dashboard/']) {
       if (!entries.has(dirName)) {

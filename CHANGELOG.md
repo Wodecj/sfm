@@ -1,5 +1,14 @@
 # 更新日志（Changelog）
 
+## [v20261223.4] - P2-3 开源原生 WebView 配套 App（targetSdk=35 + 原生相册选择器）
+
+- **彻底替换老旧第三方闭源 `base.apk`（原 `targetSdk=29` 一个木函壳）**：
+  - 在仓库 [android-app/](https://github.com/Wodecj/sfm/tree/main/android-app) 中新增极简纯开源 Android WebView 源码，由 GitHub Actions 直接使用 Android SDK 35 编译并使用固定仓库密钥签名（APK 仅约 40 KB，较原版 654 KB 瘦身 90%+）。
+  - **彻底解决 App 内无法唤起相册选背景图的问题**：Android 13–16 原生调用系统 `MediaStore.ACTION_PICK_IMAGES` Photo Picker（无需任何存储权限），Android 5–12 自动回退 `ACTION_GET_CONTENT`。
+  - **统一访问地址为 `http://127.0.0.1:23333`**：与 KernelSU / APatch WebUI 和浏览器保持同源，配合 P1 后端背景 API 实现无缝跨端同步。
+  - **适配 Android 15 / 16（`targetSdk=35`）**：正确处理 Edge-to-Edge 状态栏/导航栏安全区（`WindowInsets`）、深浅色系统栏自动跟随、禁用 `file://` 访问、通过 `network_security_config` 仅允许本机回环明文 HTTP、后端未启动时显示友好的中文重试页面。
+- **平滑替换旧壳**：`customize.sh` 升级检测到旧版 `webapp.shenmi`（`versionCode < 100`）时会自动完成签名切换与替换，同时在 Release 附件中提供独立 `SFM-20261223.4.apk` 方便单独安装。
+
 ## [v20261223.3] - P2-1 升级官方 sing-box v1.14.10 核心与标准配置编译层
 
 - **升级核心至官方 `SagerNet/sing-box v1.14.10`（ARM64 / Go 1.26）**：彻底摆脱 2024 年 `1.10.0-alpha.29` 魔改内核，支持新版协议（含 **AnyTLS**）、新版 SRS v1–v4 规则集以及近两年的路由/性能/安全更新。

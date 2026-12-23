@@ -18,6 +18,11 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Build open-source targetSdk=35 Android companion APK
+        run: |
+          sh -n android-app/build-apk.sh
+          bash android-app/build-apk.sh dist/base.apk
+
       - name: Check POSIX shell syntax
         run: |
           sh -n module/customize.sh

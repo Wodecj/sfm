@@ -41,6 +41,14 @@ jobs:
           sh -n module/service.sh
           sh -n module/post-fs-data.sh
           sh -n module/uninstall.sh
+          sh -n android-app/build-apk.sh
+
+      - name: Build & sign open-source targetSdk=35 Android companion APK
+        env:
+          SFM_KEYSTORE_B64: ${{ secrets.SFM_KEYSTORE_B64 }}
+          SFM_KEYSTORE_PASS: ${{ secrets.SFM_KEYSTORE_PASS }}
+          SFM_KEY_ALIAS: ${{ secrets.SFM_KEY_ALIAS }}
+        run: bash android-app/build-apk.sh dist/base.apk
 
       - name: Build full module ZIP, single-step panel script, and SHA256SUMS
         run: npm run build
@@ -70,18 +78,14 @@ jobs:
           TITLE=$(node scripts/extract-changelog.mjs --title-only)
           node scripts/extract-changelog.mjs --out "${NOTES_FILE}"
 
+          ASSETS=("dist/SFM-${VER}.zip" "dist/SFM-${VER}.sh" "dist/SHA256SUMS.txt")
+          if [ -f "dist/SFM-${VER}.apk" ]; then
+            ASSETS+=("dist/SFM-${VER}.apk")
+          fi
+
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release edit "${TAG}" --title "${TITLE}" --notes-file "${NOTES_FILE}"
-            gh release upload "${TAG}" \
-              "dist/SFM-${VER}.zip" \
-              "dist/SFM-${VER}.sh" \
-              "dist/SHA256SUMS.txt" \
-              --clobber
+            gh release upload "${TAG}" "${ASSETS[@]}" --clobber
           else
-            gh release create "${TAG}" \
-              "dist/SFM-${VER}.zip" \
-              "dist/SFM-${VER}.sh" \
-              "dist/SHA256SUMS.txt" \
-              --title "${TITLE}" \
-              --notes-file "${NOTES_FILE}"
+            gh release create "${TAG}" "${ASSETS[@]}" --title "${TITLE}" --notes-file "${NOTES_FILE}"
           fi

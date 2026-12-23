@@ -138,14 +138,36 @@ ISOLDUI="0"
 install_app() {
   local maho="webapp.shenmi"
   local SIGNAL=""
+  local old_vc=""
 
   if sfm_pkg_installed "${maho}"; then
-    if [ "${ISOLDUI}" = "0" ]; then
-      rm -rf "${MODPATH}/base.apk"
+    old_vc=$(dumpsys package "${maho}" 2>/dev/null | "${BOXPATH}" awk '/versionCode=/ {sub(/.*versionCode=/, ""); sub(/[^0-9].*/, ""); print; exit}')
+    case "${old_vc}" in
+      ''|*[!0-9]*) old_vc=0 ;;
+    esac
+    # Upgrade seamlessly when newer open-source APK (versionCode >= 100) is bundled
+    if [ "${old_vc}" -lt 100 ]; then
+      ui_print "- 检测到旧版神秘 app (versionCode=${old_vc})，正在升级为新版开源 WebView app"
+      if pm install -r "${MODPATH}/base.apk" >/dev/null 2>&1; then
+        rm -rf "${MODPATH}/base.apk"
+        return 0
+      fi
+      # Signature changed from legacy third-party shell -> uninstall old shell then install new open-source APK
+      ui_print "- 签名已切换至开源签名，自动替换旧壳（配置与后端背景不受影响）"
+      pm uninstall "${maho}" >/dev/null 2>&1 || true
+      if pm install "${MODPATH}/base.apk" >/dev/null 2>&1; then
+        rm -rf "${MODPATH}/base.apk"
+      else
+        ui_print "- 替换失败，将在下次系统启动时自动安装"
+      fi
       return 0
     fi
-    ui_print "- 已安装神秘 app，将自动清除 app 缓存"
-    pm clear "${maho}" >/dev/null 2>&1 || true
+    if pm install -r "${MODPATH}/base.apk" >/dev/null 2>&1; then
+      ui_print "- 已升级神秘 app"
+    elif [ "${ISOLDUI}" != "0" ]; then
+      ui_print "- 已安装神秘 app，将自动清除 app 缓存"
+      pm clear "${maho}" >/dev/null 2>&1 || true
+    fi
     rm -rf "${MODPATH}/base.apk"
     return 0
   fi

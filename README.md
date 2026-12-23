@@ -2,12 +2,13 @@
 
 SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261223.3（P2-1 官方 sing-box v1.14.10 核心升级版）](https://github.com/Wodecj/sfm/releases/tag/v20261223.3)**
+当前最新版本：**[v20261223.4（P2-3 开源原生 WebView App + 官方 sing-box v1.14.10 版）](https://github.com/Wodecj/sfm/releases/tag/v20261223.4)**
 
 完整版本变动见 [CHANGELOG.md](CHANGELOG.md)。
 
-## 重点特性（含 P0 + P1 + P2-1）
+## 重点特性（含 P0 + P1 + P2-1 + P2-3）
 
+- **全新开源原生配套 App（`targetSdk=35`）**：彻底替换老旧 `targetSdk=29` 第三方壳，支持 Android 13–16 原生系统相册选择器（直接解决 App 内无法选背景图的问题）、Edge-to-Edge 状态栏适配、仅本机回环明文 HTTP 安全配置，统一指向 `http://127.0.0.1:23333`，由 GitHub Actions 自动编译签名。
 - **升级官方最新 `SagerNet/sing-box v1.14.10` 核心**：摆脱 2024 年 `1.10.0-alpha.29` 魔改内核，内置标准 `sing-box 1.14` 配置编译层（自动展开 `outbound_providers`、迁移 DNS/路由 Rule Actions/WireGuard Endpoints，零弃用警告），并新增 **AnyTLS** 订阅解析支持。
 - **Magisk / KernelSU / APatch 一键在线更新**：`module.prop` 已集成 `updateJson`，刷入后后续有新版本时模块管理器会自动显示「更新」按钮并展示更新日志。
 - **自动发布说明**：GitHub Actions 自动从 `CHANGELOG.md` 提取对应版本的中文更新日志与 `SHA256SUMS.txt` 发布到 Release。
@@ -38,8 +39,9 @@ SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置�
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.3.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.3/SFM-20261223.3.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2` 直接在模块列表点「更新」）。 |
-| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261223.3.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.3/SFM-20261223.3.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.4.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.4/SFM-20261223.4.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
+| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261223.4.apk](https://github.com/Wodecj/sfm/releases/download/v20261223.4/SFM-20261223.4.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
+| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261223.4.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.4/SFM-20261223.4.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
 | 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
 请从对应 [Release 页面](https://github.com/Wodecj/sfm/releases) 的 `SHA256SUMS.txt` 核对文件校验值。GitHub 自动生成的 Source code 压缩包仅含仓库源码，无法直接刷入。
@@ -94,6 +96,7 @@ npm test
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261223.4 P2-3 开源原生 WebView App 版](https://github.com/Wodecj/sfm/releases/tag/v20261223.4)
 - [v20261223.3 P2-1 官方 sing-box v1.14.10 核心升级版](https://github.com/Wodecj/sfm/releases/tag/v20261223.3)
 - [v20261223.2 支持 Magisk/KSU 在线更新版](https://github.com/Wodecj/sfm/releases/tag/v20261223.2)
 - [v20261223.1 P1 后端安全与稳定性修复版](https://github.com/Wodecj/sfm/releases/tag/v20261223.1)
