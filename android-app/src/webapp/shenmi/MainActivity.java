@@ -80,6 +80,8 @@ public class MainActivity extends Activity {
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
         } else {
+            // Clear stale HTTP asset cache on cold launch (keeps localStorage/IndexedDB/login intact)
+            webView.clearCache(true);
             webView.loadUrl(PANEL_URL);
         }
     }

@@ -109,8 +109,13 @@ func (a *App) serveStaticSPA(w http.ResponseWriter, r *http.Request) {
 		if ct == "" {
 			ct = "application/octet-stream"
 		}
+		baseName := filepath.Base(target)
+		isEntry := baseName == "index.html" || baseName == "Initialization.js"
 		// Prefer pre-compressed .gz asset if present
 		if gzData, err := os.ReadFile(target + ".gz"); err == nil {
+			if isEntry {
+				w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+			}
 			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 				w.Header().Set("Content-Type", ct)
 				w.Header().Set("Content-Encoding", "gzip")
@@ -131,6 +136,9 @@ func (a *App) serveStaticSPA(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if fi, err := os.Stat(target); err == nil && !fi.IsDir() {
+			if isEntry {
+				w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+			}
 			http.ServeFile(w, r, target)
 			return true
 		}
