@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -309,6 +310,7 @@ func (a *App) handleMahoListItems(w http.ResponseWriter, r *http.Request) {
 }
 
 var bgImageRe = regexp.MustCompile(`^data:(image/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+=*)$`)
+var hexColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func clampF(v, lo, hi float64) float64 {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
@@ -361,6 +363,8 @@ func (a *App) handleBackground(w http.ResponseWriter, r *http.Request) {
 			"veil":          18.0,
 			"glass":         68.0,
 			"tile":          46.0,
+			"fontSize":      100.0,
+			"fontColor":     "",
 			"layoutVersion": 2,
 			"mode":          "fill",
 			"x":             0.5,
@@ -376,11 +380,14 @@ func (a *App) handleBackground(w http.ResponseWriter, r *http.Request) {
 			k      string
 			lo, hi float64
 		}{
-			{"veil", 0, 100}, {"glass", 0, 100}, {"tile", 0, 100}, {"x", 0, 1}, {"y", 0, 1}, {"z", 1, 4},
+			{"veil", 0, 100}, {"glass", 0, 100}, {"tile", 0, 100}, {"fontSize", 75, 150}, {"x", 0, 1}, {"y", 0, 1}, {"z", 1, 4},
 		} {
 			if fv, ok := body[spec.k].(float64); ok {
 				d[spec.k] = clampF(fv, spec.lo, spec.hi)
 			}
+		}
+		if fc := strings.TrimSpace(asStr(body["fontColor"])); hexColorRe.MatchString(fc) {
+			d["fontColor"] = strings.ToLower(fc)
 		}
 		if mode := asStr(body["mode"]); mode == "fill" || mode == "fit" || mode == "stretch" {
 			d["mode"] = mode

@@ -33,6 +33,16 @@ test('panel/index.html inline script parses cleanly and fixes refresh() + Blob s
   assert.match(m[1], /moduleVersion/);
   assert.match(m[1], /coreVersion/);
   assert.match(m[1], /panelVersion/);
+  assert.match(m[1], /fontSize/);
+  assert.match(m[1], /fontColor/);
+
+  // Verify standalone frontend personalize module also implements custom font size & color
+  const fePers = fs.readFileSync(path.join(ROOT, 'frontend/src/personalize.js'), 'utf8');
+  const feCss = fs.readFileSync(path.join(ROOT, 'frontend/src/personalize.css'), 'utf8');
+  assert.match(fePers, /fontSize/);
+  assert.match(fePers, /fontColor/);
+  assert.match(feCss, /--sfm-font-scale/);
+  assert.match(feCss, /--sfm-font-color/);
 });
 
 test('panel/Initialization.js handles modern, unknown WebView, old, and IE UAs safely', () => {

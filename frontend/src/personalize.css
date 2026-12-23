@@ -155,7 +155,7 @@ html.sfm-themed #app .inside select option {
   margin-top: 2px;
   padding: 8px 4px 0;
   border-top: 1px solid var(--main-color-33);
-  font: 500 12px/1.45 system-ui, sans-serif;
+  font: 500 calc(12px * var(--sfm-font-scale, 1))/1.45 system-ui, sans-serif;
   color: var(--main-color);
   user-select: text;
 }
@@ -191,4 +191,29 @@ html.sfm-themed #app .inside select option {
     --main-color-aa: #97c2d524;
     --focus-color-aa: #fad1e126;
   }
+}
+
+html.sfm-custom-font {
+  font-size: calc(16px * var(--sfm-font-scale, 1)) !important;
+}
+
+html.sfm-custom-color,
+html.sfm-themed.sfm-custom-color {
+  --sfm-ink: var(--sfm-font-color);
+  --main-color: var(--sfm-font-color);
+}
+
+html.sfm-custom-color body,
+html.sfm-custom-color #app,
+html.sfm-custom-color #app :is(p, span, label, button, a, h1, h2, h3, select, textarea, input[type='text'], .otitle, .title, .name, .type) {
+  color: var(--sfm-font-color);
+}
+
+html.sfm-custom-color #app .transparent,
+html.sfm-custom-color #app [style*='color: transparent'] {
+  color: transparent !important;
+}
+
+html.sfm-custom-color #app .logs span:is(.info, .warn, .err, .error) {
+  color: #fff;
 }

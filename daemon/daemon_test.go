@@ -282,9 +282,9 @@ func TestHTTPAPIEndpointsSecurityAndCRUD(t *testing.T) {
 		t.Fatalf("expected defaultPassword=true, got %+v", info)
 	}
 
-	// 3. Background persistence CRUD
+	// 3. Background & typography persistence CRUD
 	tinyPng := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-	putBody, _ := json.Marshal(map[string]any{"theme": 4, "veil": 25, "glass": 70, "tile": 30, "mode": "fill", "w": 1, "h": 1, "image": tinyPng})
+	putBody, _ := json.Marshal(map[string]any{"theme": 4, "veil": 25, "glass": 70, "tile": 30, "fontSize": 115, "fontColor": "#1D4ED8", "mode": "fill", "w": 1, "h": 1, "image": tinyPng})
 	req, _ = http.NewRequest("PUT", srv.URL+"/api/maho/background", bytes.NewReader(putBody))
 	req.Header.Set("authorization", "node")
 	req.Header.Set("Content-Type", "application/json")
@@ -300,7 +300,7 @@ func TestHTTPAPIEndpointsSecurityAndCRUD(t *testing.T) {
 	var bg map[string]any
 	_ = json.NewDecoder(res.Body).Decode(&bg)
 	res.Body.Close()
-	if bg["image"] != tinyPng || bg["empty"] != false || int(bg["tile"].(float64)) != 30 {
+	if bg["image"] != tinyPng || bg["empty"] != false || int(bg["tile"].(float64)) != 30 || int(bg["fontSize"].(float64)) != 115 || bg["fontColor"] != "#1d4ed8" {
 		t.Fatalf("GET background mismatch: %+v", bg)
 	}
 

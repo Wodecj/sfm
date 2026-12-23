@@ -10,6 +10,18 @@ const THEME_COLORS = [
   ['#164969', '#cbecff'],
 ]
 
+const FONT_COLOR_PRESETS = [
+  { label: '自动', value: '' },
+  { label: '深墨', value: '#162e43' },
+  { label: '纯白', value: '#ffffff' },
+  { label: '雾银', value: '#e2e8f0' },
+  { label: '海蓝', value: '#0369a1' },
+  { label: '樱粉', value: '#be185d' },
+  { label: '翠绿', value: '#047857' },
+  { label: '琥珀', value: '#b45309' },
+]
+
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i
 const FALLBACK_KEY = 'sfm.local.background.v1'
 const clamp = (v, l = 0, h = 1) => Math.min(h, Math.max(l, v))
 
@@ -112,11 +124,19 @@ dialog.view{width:100vw;height:100vh;height:100dvh;max-height:none;border-radius
 #stage button{padding-inline:8px;color:#acf3f5}
 #zoomPanel{bottom:max(12px,env(safe-area-inset-bottom));padding:8px 16px 14px;font-size:13px}
 #zoom{accent-color:#6ee3ef}
+#typography{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+#typography h2{margin-top:0}
+#fontColors{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+#fontColors button{min-height:32px;padding:0 10px;border-radius:10px;background:var(--soft);font-size:12px;gap:6px;color:var(--ink)}
+#fontColors button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px;color:var(--accent)}
+#fontColors .dot{width:14px;height:14px;border-radius:50%;border:1px solid #33445530;flex:none}
+#fontColorCustomWrap{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border-radius:10px;background:var(--soft);font-size:12px;font-weight:600;cursor:pointer}
+#fontColorCustomWrap input[type=color]{width:20px;height:20px;padding:0;border:0;background:transparent;cursor:pointer}
 @media(max-width:356px){.body{padding-inline:14px}#swatches{gap:7px}#swatches button{grid-template-rows:40px auto}#zoomPanel{font-size:12px}}
 @media(prefers-color-scheme:dark){:host{--bg:#16232f;--ink:#ecf3fa;--soft:#243744;--muted:#adc2cf;--line:#334958;--accent:#83dedb;--on:#11242b;--surface:14,24,35;color-scheme:dark}}
 </style><dialog aria-labelledby="heading">
  <section id="main">
-  <header><h1 id="heading">主题背景</h1><button id="close" aria-label="取消并关闭"><svg viewBox="0 0 24 24"><path d="M6 6L18 18M18 6L6 18"/></svg></button></header>
+  <header><h1 id="heading">外观与背景</h1><button id="close" aria-label="取消并关闭"><svg viewBox="0 0 24 24"><path d="M6 6L18 18M18 6L6 18"/></svg></button></header>
   <div class="body">
    <div id="preview" aria-label="效果预览"><div id="sample"></div><div id="tint"></div>
     <div id="example"><b>出站设置</b><span>国外出口</span><div id="dots"></div></div>
@@ -137,6 +157,12 @@ dialog.view{width:100vw;height:100vh;height:100dvh;max-height:none;border-radius
     <label for="veil">背景遮罩<output for="veil"></output></label><input type="range" id="veil" min="0" max="100" step="1">
     <label for="glass">卡片不透明度<output for="glass"></output></label><input type="range" id="glass" min="0" max="100" step="1">
     <label for="tile">子卡片与边框不透明度<output for="tile"></output></label><input type="range" id="tile" min="0" max="100" step="1">
+   </div>
+   <div id="typography">
+    <h2>文字样式</h2>
+    <label for="fontSize">字体大小<output for="fontSize"></output></label><input type="range" id="fontSize" min="80" max="140" step="5">
+    <label for="fontColorPicker">字体颜色<output id="fontColorOut"></output></label>
+    <div id="fontColors" role="group" aria-label="字体颜色预设"></div>
    </div>
    <p id="msg" role="status"></p>
   </div>
@@ -179,6 +205,8 @@ export function initPersonalize() {
     veil: 18,
     glass: 68,
     tile: 46,
+    fontSize: 100,
+    fontColor: '',
     layoutVersion: 2,
     mode: 'fill',
     x: 0.5,
@@ -190,6 +218,10 @@ export function initPersonalize() {
     h: 0,
     updatedAt: 0,
   })
+
+  function isDefaultState(p) {
+    return !p.theme && !hasCustomImage(p) && p.fontSize === 100 && !p.fontColor
+  }
 
   let saved = defaults()
   let draft
@@ -245,7 +277,7 @@ export function initPersonalize() {
     const key = getAuthKey()
     if (!key || !serverBgApi) return false
     try {
-      if (!val.theme && !hasCustomImage(val)) {
+      if (isDefaultState(val)) {
         const res = await fetch('/api/maho/background', { method: 'DELETE', headers: { authorization: key } })
         if (res.status === 404) {
           serverBgApi = false
@@ -258,6 +290,8 @@ export function initPersonalize() {
         veil: val.veil,
         glass: val.glass,
         tile: val.tile,
+        fontSize: val.fontSize,
+        fontColor: val.fontColor,
         layoutVersion: 2,
         mode: val.mode,
         x: val.x,
@@ -418,11 +452,15 @@ export function initPersonalize() {
       ['veil', 0, 100],
       ['glass', 0, 100],
       ['tile', 0, 100],
+      ['fontSize', 80, 140],
       ['x', 0, 1],
       ['y', 0, 1],
       ['z', 1, 4],
     ]) {
       if (Number.isFinite(v[k])) d[k] = clamp(v[k], min, max)
+    }
+    if (typeof v.fontColor === 'string' && HEX_COLOR_RE.test(v.fontColor.trim())) {
+      d.fontColor = v.fontColor.trim().toLowerCase()
     }
     if (v.mode === 'fit' && !v.layoutVersion) Object.assign(d, { x: 0.5, y: 0.5, z: 1 })
     else if (['fit', 'fill', 'stretch'].includes(v.mode)) d.mode = v.mode
@@ -454,7 +492,7 @@ export function initPersonalize() {
   async function store(value) {
     if (storage === 'local') {
       if (value === undefined) return JSON.parse(localStorage.getItem(FALLBACK_KEY) || 'null')
-      if (!value.theme && !hasCustomImage(value)) {
+      if (isDefaultState(value)) {
         localStorage.removeItem(FALLBACK_KEY)
         return
       }
@@ -470,7 +508,7 @@ export function initPersonalize() {
       const req =
         payload === undefined
           ? s.get('theme')
-          : !payload.theme && !hasCustomImage(payload)
+          : isDefaultState(payload)
             ? s.delete('theme')
             : s.put(payload, 'theme')
       tx.oncomplete = () => resolve(req.result)
@@ -497,7 +535,7 @@ export function initPersonalize() {
     }
     render(saved)
     pullServerBg().then(async (remote) => {
-      if (remote && (!saved.updatedAt || remote.updatedAt > saved.updatedAt || (!saved.theme && remote.theme))) {
+      if (remote && (!saved.updatedAt || remote.updatedAt > saved.updatedAt || (isDefaultState(saved) && !isDefaultState(remote)))) {
         saved = remote
         pruneBlobUrls()
         try {
@@ -549,11 +587,16 @@ export function initPersonalize() {
 
   function render(p) {
     html.classList.toggle('sfm-themed', !!p.theme)
+    html.classList.toggle('sfm-custom-font', p.fontSize !== 100)
+    html.classList.toggle('sfm-custom-color', !!p.fontColor)
     paper.hidden = !p.theme
     html.style.setProperty('--sfm-tone', THEME_COLORS[p.theme][0])
     html.style.setProperty('--sfm-light', THEME_COLORS[p.theme][1])
     html.style.setProperty('--sfm-a', p.glass / 100)
     html.style.setProperty('--sfm-t', p.tile / 100)
+    html.style.setProperty('--sfm-font-scale', p.fontSize / 100)
+    if (p.fontColor) html.style.setProperty('--sfm-font-color', p.fontColor)
+    else html.style.removeProperty('--sfm-font-color')
     paint(paper.firstChild, p, true)
     tint(paper.lastChild, p)
   }
@@ -573,6 +616,39 @@ export function initPersonalize() {
     $('swatches').append(b)
   })
 
+  const fontColorButtons = []
+  FONT_COLOR_PRESETS.forEach(({ label, value }) => {
+    const b = doc.createElement('button')
+    b.type = 'button'
+    b.dataset.color = value
+    if (value) {
+      const dot = doc.createElement('i')
+      dot.className = 'dot'
+      dot.style.backgroundColor = value
+      b.append(dot)
+    }
+    b.append(doc.createTextNode(label))
+    b.onclick = () => {
+      draft.fontColor = value
+      update()
+    }
+    fontColorButtons.push(b)
+    $('fontColors').append(b)
+  })
+  const customColorWrap = doc.createElement('label')
+  customColorWrap.id = 'fontColorCustomWrap'
+  customColorWrap.style.marginTop = '0'
+  const colorPicker = doc.createElement('input')
+  colorPicker.type = 'color'
+  colorPicker.id = 'fontColorPicker'
+  colorPicker.value = '#162e43'
+  colorPicker.oninput = () => {
+    draft.fontColor = colorPicker.value.toLowerCase()
+    update()
+  }
+  customColorWrap.append(colorPicker, doc.createTextNode('自定义'))
+  $('fontColors').append(customColorWrap)
+
   function update() {
     render(draft)
     ;[...$('swatches').children].forEach((b, i) => {
@@ -590,19 +666,29 @@ export function initPersonalize() {
     $('adjust').hidden = draft.mode !== 'fill'
     for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.mode === draft.mode)
     $('sliders').hidden = !draft.theme
-    for (const k of ['veil', 'glass', 'tile']) {
+    for (const k of ['veil', 'glass', 'tile', 'fontSize']) {
       $(k).value = draft[k]
       $(k).previousElementSibling.firstElementChild.value = draft[k] + '%'
     }
+    const fc = draft.fontColor || ''
+    $('fontColorOut').value = fc ? fc.toUpperCase() : '自动'
+    colorPicker.value = fc || THEME_COLORS[draft.theme][Number(dark.matches)]
+    for (const b of fontColorButtons) {
+      b.setAttribute('aria-pressed', b.dataset.color === fc)
+    }
     paint($('sample'), draft)
     tint($('tint'), draft)
-    $('example').style.backgroundColor = 'rgba(var(--surface),' + (draft.theme ? draft.glass / 100 : 1) + ')'
-    $('example').style.border = draft.theme ? '1px solid rgba(var(--surface),' + draft.tile / 100 + ')' : 'none'
-    $('example').style.color = THEME_COLORS[draft.theme][Number(dark.matches)]
+    const ex = $('example')
+    ex.style.backgroundColor = 'rgba(var(--surface),' + (draft.theme ? draft.glass / 100 : 1) + ')'
+    ex.style.border = draft.theme ? '1px solid rgba(var(--surface),' + draft.tile / 100 + ')' : 'none'
+    ex.style.color = fc || THEME_COLORS[draft.theme][Number(dark.matches)]
+    const fScale = draft.fontSize / 100
+    ex.style.fontSize = (11 * fScale).toFixed(1) + 'px'
+    ex.querySelector('b').style.fontSize = (15 * fScale).toFixed(1) + 'px'
     $('msg').textContent = warning
   }
 
-  for (const k of ['veil', 'glass', 'tile']) {
+  for (const k of ['veil', 'glass', 'tile', 'fontSize']) {
     $(k).oninput = () => {
       draft[k] = Number($(k).value)
       update()
@@ -823,8 +909,8 @@ export function initPersonalize() {
   const open = doc.createElement('button')
   open.type = 'button'
   open.id = 'sfm-background-open'
-  open.innerHTML = ICON_SVG + '背景'
-  open.setAttribute('aria-label', '主题背景')
+  open.innerHTML = ICON_SVG + '外观'
+  open.setAttribute('aria-label', '外观与背景')
   open.setAttribute('aria-haspopup', 'dialog')
   open.onclick = async (e) => {
     e.stopPropagation()

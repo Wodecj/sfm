@@ -2,7 +2,7 @@
 
 SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261224（独立可编译 Vue 3 前端工程 + 纯 Go 守护进程 + 模块/面板/核心版本展示 + 开源 App + sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261224)**
+当前最新版本：**[v20261224.1（自定义字体大小与颜色 + 独立可编译 Vue 3 前端工程 + 纯 Go 守护进程 + 开源 App + sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261224.1)**
 
 完整版本变动见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -40,26 +40,26 @@ SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置�
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261224.zip](https://github.com/Wodecj/sfm/releases/download/v20261224/SFM-20261224.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
-| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261224.apk](https://github.com/Wodecj/sfm/releases/download/v20261224/SFM-20261224.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
-| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261224.sh](https://github.com/Wodecj/sfm/releases/download/v20261224/SFM-20261224.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261224.1.zip](https://github.com/Wodecj/sfm/releases/download/v20261224.1/SFM-20261224.1.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
+| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261224.1.apk](https://github.com/Wodecj/sfm/releases/download/v20261224.1/SFM-20261224.1.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
+| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261224.1.sh](https://github.com/Wodecj/sfm/releases/download/v20261224.1/SFM-20261224.1.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
 | 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
 请从对应 [Release 页面](https://github.com/Wodecj/sfm/releases) 的 `SHA256SUMS.txt` 核对文件校验值。GitHub 自动生成的 Source code 压缩包仅含仓库源码，无法直接刷入。
 
 ## 只更新面板（单步升级与回退）
 
-将 `SFM-20261224.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
+将 `SFM-20261224.1.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
 
 ```sh
 # 1. 检查当前面板版本（只读，不修改文件）
-su -c 'sh /sdcard/Download/SFM-20261224.sh check'
+su -c 'sh /sdcard/Download/SFM-20261224.1.sh check'
 
 # 2. 一步升级（自动备份更新前版本）
-su -c 'sh /sdcard/Download/SFM-20261224.sh'
+su -c 'sh /sdcard/Download/SFM-20261224.1.sh'
 
 # 3. 如需回退到更新前版本
-su -c 'sh /sdcard/Download/SFM-20261224.sh restore'
+su -c 'sh /sdcard/Download/SFM-20261224.1.sh restore'
 ```
 
 ## 本地开发、测试与构建
@@ -103,6 +103,7 @@ npm test
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261224.1 新增自定义字体大小与字体颜色（支持实时预览与跨端同步）](https://github.com/Wodecj/sfm/releases/tag/v20261224.1)
 - [v20261224 完整独立可编译 Vue 3 前端源码工程 & 修复 README 命令版本不一致](https://github.com/Wodecj/sfm/releases/tag/v20261224)
 - [v20261223.16 面板首页与设置页显示模块、面板、核心各自版本](https://github.com/Wodecj/sfm/releases/tag/v20261223.16)
 - [v20261223.15 加速核心启动自动测速并首屏同步展示（无需点返回重进）](https://github.com/Wodecj/sfm/releases/tag/v20261223.15)
