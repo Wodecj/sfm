@@ -322,7 +322,7 @@ func (p *ClashCompatProxy) handleProvidersProxies(w http.ResponseWriter, r *http
 	}
 	p.app.mu.RUnlock()
 
-	providersOut := map[string]any{}
+	providersOut := make(orderedJSONMap, 0, len(provMeta))
 	for _, pm := range provMeta {
 		tags := p.providerNodes[pm.name]
 		proxies := make([]map[string]any, 0, len(tags))
@@ -341,12 +341,15 @@ func (p *ClashCompatProxy) handleProvidersProxies(w http.ResponseWriter, r *http
 		if pm.typ == "local" {
 			vt = "File"
 		}
-		providersOut[pm.name] = map[string]any{
-			"name":        pm.name,
-			"type":        "Proxy",
-			"vehicleType": vt,
-			"proxies":     proxies,
-		}
+		providersOut = append(providersOut, orderedEntry{
+			Key: pm.name,
+			Val: map[string]any{
+				"name":        pm.name,
+				"type":        "Proxy",
+				"vehicleType": vt,
+				"proxies":     proxies,
+			},
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"providers": providersOut})
 }

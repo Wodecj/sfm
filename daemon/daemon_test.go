@@ -325,13 +325,32 @@ func TestHTTPAPIEndpointsSecurityAndCRUD(t *testing.T) {
 	}
 	res.Body.Close()
 
-	// 5. /api/proxies never returns null outbounds (prevents frontend white screen on 操作核心)
+	// 5. /api/proxies never returns null outbounds AND preserves baseConfig.yaml order (not alphabetical)
+	app.mu.Lock()
+	app.baseCfg["outbounds"] = []any{
+		map[string]any{"tag": "本机直连", "type": "direct"},
+		map[string]any{"tag": "国外出口", "type": "selector", "outbounds": []any{"本机直连"}},
+		map[string]any{"tag": "一分QQ", "type": "selector", "outbounds": []any{"本机直连"}},
+		map[string]any{"tag": "国内出口", "type": "selector", "outbounds": []any{"本机直连"}},
+		map[string]any{"tag": "全局代理", "type": "selector", "outbounds": []any{"本机直连"}},
+	}
+	app.mu.Unlock()
 	req, _ = http.NewRequest("GET", srv.URL+"/api/proxies", nil)
 	req.Header.Set("authorization", "node")
 	res, _ = http.DefaultClient.Do(req)
-	var px map[string]any
-	_ = json.NewDecoder(res.Body).Decode(&px)
+	var rawPx bytes.Buffer
+	_, _ = rawPx.ReadFrom(res.Body)
 	res.Body.Close()
+	rawPxStr := rawPx.String()
+	idx1 := strings.Index(rawPxStr, `"国外出口"`)
+	idx2 := strings.Index(rawPxStr, `"一分QQ"`)
+	idx3 := strings.Index(rawPxStr, `"国内出口"`)
+	idx4 := strings.Index(rawPxStr, `"全局代理"`)
+	if !(idx1 > 0 && idx1 < idx2 && idx2 < idx3 && idx3 < idx4) {
+		t.Fatalf("/api/proxies must preserve exact outbound order, got indices %d,%d,%d,%d in %s", idx1, idx2, idx3, idx4, rawPxStr)
+	}
+	var px map[string]any
+	_ = json.Unmarshal(rawPx.Bytes(), &px)
 	obs := px["outbounds"].(map[string]any)
 	for tag, v := range obs {
 		m := v.(map[string]any)

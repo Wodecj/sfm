@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -8,6 +10,38 @@ import (
 	"strconv"
 	"strings"
 )
+
+type orderedEntry struct {
+	Key string
+	Val any
+}
+
+// orderedJSONMap marshals a JSON object while strictly preserving slice insertion order
+// (Go's encoding/json sorts map[string]any keys alphabetically, which broke panel group order).
+type orderedJSONMap []orderedEntry
+
+func (m orderedJSONMap) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	for i, e := range m {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		kb, err := json.Marshal(e.Key)
+		if err != nil {
+			return nil, err
+		}
+		vb, err := json.Marshal(e.Val)
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(kb)
+		buf.WriteByte(':')
+		buf.Write(vb)
+	}
+	buf.WriteByte('}')
+	return buf.Bytes(), nil
+}
 
 func parseIndexParam(raw string, length int) (int, bool) {
 	idx, err := strconv.Atoi(strings.TrimSpace(raw))
@@ -441,7 +475,7 @@ func (a *App) handleCtx(w http.ResponseWriter, r *http.Request, idStr string) {
 
 func (a *App) handleProxies(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
-	outbounds := map[string]any{}
+	outbounds := make(orderedJSONMap, 0)
 	validTags := map[string]bool{}
 	rawObs, _ := a.baseCfg["outbounds"].([]any)
 	for _, it := range rawObs {
@@ -482,16 +516,22 @@ func (a *App) handleProxies(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			outbounds[tag] = map[string]any{
-				"type":      typ,
-				"outbounds": list,
-				"loop":      ob["loop"],
-			}
+			outbounds = append(outbounds, orderedEntry{
+				Key: tag,
+				Val: map[string]any{
+					"type":      typ,
+					"outbounds": list,
+					"loop":      ob["loop"],
+				},
+			})
 		} else {
-			outbounds[tag] = map[string]any{
-				"type": typ,
-				"loop": ob["loop"],
-			}
+			outbounds = append(outbounds, orderedEntry{
+				Key: tag,
+				Val: map[string]any{
+					"type": typ,
+					"loop": ob["loop"],
+				},
+			})
 		}
 	}
 	providers := []string{}
