@@ -2,7 +2,7 @@
 
 SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261223.6（纯 Go 静态守护进程 + 自动迁移旧规则源 + 开源 App + 官方 sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261223.6)**
+当前最新版本：**[v20261223.7（纯 Go 静态守护进程 + 开源 App + 自动迁移旧规则源 + 官方 sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261223.7)**
 
 完整版本变动见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -40,9 +40,9 @@ SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置�
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.6.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.6/SFM-20261223.6.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
-| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261223.6.apk](https://github.com/Wodecj/sfm/releases/download/v20261223.6/SFM-20261223.6.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
-| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261223.6.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.6/SFM-20261223.6.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.7.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.7/SFM-20261223.7.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
+| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261223.7.apk](https://github.com/Wodecj/sfm/releases/download/v20261223.7/SFM-20261223.7.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
+| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261223.7.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.7/SFM-20261223.7.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
 | 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
 请从对应 [Release 页面](https://github.com/Wodecj/sfm/releases) 的 `SHA256SUMS.txt` 核对文件校验值。GitHub 自动生成的 Source code 压缩包仅含仓库源码，无法直接刷入。
@@ -99,6 +99,7 @@ npm test
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261223.7 修复开源配套 App 启动闪退（DecorView NPE）](https://github.com/Wodecj/sfm/releases/tag/v20261223.7)
 - [v20261223.6 增量升级自动迁移旧版规则集链接 & 消除 1.14 `download_detour` 警告](https://github.com/Wodecj/sfm/releases/tag/v20261223.6)
 - [v20261223.5 P2-2 彻底去 Termux 化（纯 Go 静态守护进程版）](https://github.com/Wodecj/sfm/releases/tag/v20261223.5)
 - [v20261223.4 P2-3 开源原生 WebView App 版](https://github.com/Wodecj/sfm/releases/tag/v20261223.4)

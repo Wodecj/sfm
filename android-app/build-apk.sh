@@ -62,8 +62,8 @@ javac --release 11 \
   --output "${BUILD_DIR}/dex" \
   $(find "${BUILD_DIR}/classes" -name '*.class')
 
-# 5. Add classes.dex into APK (pure zip via jar/zip)
-(cd "${BUILD_DIR}/dex" && zip -q -u "${BUILD_DIR}/unsigned.apk" classes.dex)
+# 5. Add uncompressed classes.dex into APK (optimal for ART on Android 10-16)
+(cd "${BUILD_DIR}/dex" && zip -q -0 -u "${BUILD_DIR}/unsigned.apk" classes.dex)
 
 # 6. Align APK
 "${BUILD_TOOLS}/zipalign" -f -p 4 "${BUILD_DIR}/unsigned.apk" "${BUILD_DIR}/aligned.apk"

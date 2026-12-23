@@ -25,6 +25,11 @@ test('open-source Android companion app targets SDK 35 with loopback-only cleart
   assert.match(java, /Intent\.ACTION_GET_CONTENT/, 'must keep ACTION_GET_CONTENT fallback');
   assert.match(java, /setOnApplyWindowInsetsListener/, 'must handle Android 15 edge-to-edge system bar insets');
   assert.match(java, /setAllowFileAccess\(false\)/, 'must disable arbitrary file:// access');
+  assert.ok(
+    java.indexOf('setContentView(root);') < java.indexOf('applySystemBarAppearance();'),
+    'applySystemBarAppearance must run after setContentView so DecorView is initialized'
+  );
+  assert.doesNotMatch(java, /window\.getInsetsController\(\)/, 'use decor.getWindowInsetsController() with null guard');
 });
 
 test('built open-source APK (when present in dist/) is valid and embedded in module ZIP', () => {

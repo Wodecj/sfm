@@ -1,5 +1,12 @@
 # 更新日志（Changelog）
 
+## [v20261223.7] - 修复开源配套 App 启动闪退（DecorView 未初始化空指针）
+
+- **修复新版开源「神秘」App 在 Android 11–16 真机启动瞬间闪退**：
+  - 原 `MainActivity.onCreate()` 在 `setContentView()` 之前调用了 `window.getInsetsController()`，导致部分机型 `PhoneWindow.mDecor` 尚未创建而抛出 `NullPointerException: DecorView.getWindowInsetsController() on a null object reference`。
+  - 现将系统栏外观配置移至 `setContentView()` 之后，并通过 `decor.getWindowInsetsController()` + `decor.post(...)` 空值保护彻底杜绝闪退。
+- **优化 APK 启动速度**：构建脚本改为未压缩存储 `classes.dex`（`zip -0`），符合 Android 10–16 ART 直接 mmap 规范。
+
 ## [v20261223.6] - 增量升级自动迁移旧版失效规则集链接 & 消除 sing-box 1.14 `download_detour` 警告
 
 - **修复从旧版覆盖升级后 `sing-box 1.14` 报 `404 Not Found` 导致核心启动失败的问题**：

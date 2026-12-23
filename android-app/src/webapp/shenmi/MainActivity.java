@@ -35,8 +35,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        applySystemBarAppearance();
-
         FrameLayout root = new FrameLayout(this);
         root.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -68,6 +66,7 @@ public class MainActivity extends Activity {
         ));
         root.addView(webView);
         setContentView(root);
+        applySystemBarAppearance();
 
         configureWebView(webView);
 
@@ -80,6 +79,10 @@ public class MainActivity extends Activity {
 
     private void applySystemBarAppearance() {
         Window window = getWindow();
+        if (window == null) return;
+        View decor = window.getDecorView();
+        if (decor == null) return;
+
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         int bg = night ? Color.parseColor("#0E1823") : Color.WHITE;
@@ -87,14 +90,21 @@ public class MainActivity extends Activity {
         window.setNavigationBarColor(bg);
 
         if (Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController ctrl = window.getInsetsController();
+            final int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            final int appearance = night ? 0 : mask;
+            WindowInsetsController ctrl = decor.getWindowInsetsController();
             if (ctrl != null) {
-                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                ctrl.setSystemBarsAppearance(night ? 0 : mask, mask);
+                ctrl.setSystemBarsAppearance(appearance, mask);
+            } else {
+                decor.post(() -> {
+                    WindowInsetsController posted = decor.getWindowInsetsController();
+                    if (posted != null) {
+                        posted.setSystemBarsAppearance(appearance, mask);
+                    }
+                });
             }
         } else if (Build.VERSION.SDK_INT >= 23) {
-            View decor = window.getDecorView();
             int flags = decor.getSystemUiVisibility();
             if (night) {
                 flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
