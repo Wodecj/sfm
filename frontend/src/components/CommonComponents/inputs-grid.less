@@ -1,0 +1,11 @@
+.grid-outside {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: 1em;
+  gap: 2vw;
+  @media screen and (orientation: portrait) {
+    grid-template-columns: 1fr;
+    gap: 2vh;
+  }
+}

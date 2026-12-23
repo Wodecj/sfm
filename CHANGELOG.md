@@ -1,5 +1,15 @@
 # 更新日志（Changelog）
 
+## [v20261224] - 完整独立可编译 Vue 3 前端源码工程 & 修复 README 命令版本不一致
+
+- **前端完整源码化与独立可编译工程（[frontend/](frontend/)）**：
+  - 将原本仅以编译产物形式打包在 2024 底包中的 Vue 3 + Vue Router + Less + Ace 编辑器管理面板完整还原并整理为独立 Vite 工程（`frontend/`），包含全部 60+ `.vue`/`.js`/`.less` 源码、静态字体/图标资源、`pfetch` 封装及模块化 `personalize.js` / `personalize.css`。
+  - 支持独立 `cd frontend && npm install && npm run dev`（内置 `/api -> http://127.0.0.1:23333` 开发代理）与 `npm run build` 生产编译；CI 与 Release 流水线已全面切换为从 `frontend/` 现编产物打包进入 `SFM-*.zip`。
+  - 彻底剥离原版编译产物中高达数 MB 的内联 base64 sourcemap 冗余：主入口包 `index.js` 从 `487 KB gz` 瘦身至约 `95 KB gz`（缩小 5 倍），编辑器包 `Editor.js` 从 `693 KB gz` 瘦身至约 `153 KB gz`，移动端加载更快。
+  - 编译时自动从根目录 `version.json` 注入 `sfm-panel-version` 元数据，确保面板版本号始终与发行版同步。
+- **修复 README 单步更新脚本命令版本落后**：
+  - 同步更新 `README.md` 中的单步面板更新命令文件名（原残留 `SFM-20261223.2.sh`）至当前版本号，并在 `tests/module.test.mjs` 新增自动化校验，杜绝后续版本 `README.md` 下载链接与命令示例脱节。
+
 ## [v20261223.16] - 面板首页与设置页显示模块、面板、核心各自版本
 
 - **新增模块 / 面板 / 核心三端实时版本展示**：

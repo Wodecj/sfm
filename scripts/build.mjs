@@ -12,6 +12,7 @@ const VENDOR_DIR = path.join(ROOT, 'vendor');
 const DIST_DIR = path.join(ROOT, 'dist');
 const MODULE_DIR = path.join(ROOT, 'module');
 const PANEL_DIR = path.join(ROOT, 'panel');
+const FRONTEND_DIST_DIR = path.join(ROOT, 'frontend', 'dist');
 
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
@@ -192,25 +193,64 @@ async function main() {
       });
     }
 
-    // Overlay generated module.prop & compressed panel assets
+    // Overlay generated module.prop & panel assets
     entries.set('module.prop', {
       name: 'module.prop',
       data: Buffer.from(renderModuleProp(meta), 'utf8'),
       isDir: false,
       mode: 0o100644,
     });
-    entries.set('sfm/src/maho/index.html.gz', {
-      name: 'sfm/src/maho/index.html.gz',
-      data: indexGz,
-      isDir: false,
-      mode: 0o100644,
-    });
-    entries.set('sfm/src/maho/Initialization.js.gz', {
-      name: 'sfm/src/maho/Initialization.js.gz',
-      data: initJsGz,
-      isDir: false,
-      mode: 0o100644,
-    });
+
+    if (fs.existsSync(path.join(FRONTEND_DIST_DIR, 'index.html'))) {
+      // Replace legacy 2024 prebuilt frontend completely with freshly compiled standalone frontend/dist/
+      for (const k of [...entries.keys()]) {
+        if (k.startsWith('sfm/src/maho/')) entries.delete(k);
+      }
+      entries.set('sfm/src/maho/', { name: 'sfm/src/maho/', data: Buffer.alloc(0), isDir: true, mode: 0o040755 });
+      const feFiles = walkFiles(FRONTEND_DIST_DIR);
+      let feTotalGz = 0;
+      const seenDirs = new Set(['sfm/src/maho/']);
+      for (const { abs, rel } of feFiles) {
+        const normRel = rel.replace(/\\/g, '/');
+        const dirParts = normRel.split('/').slice(0, -1);
+        let cur = 'sfm/src/maho/';
+        for (const dp of dirParts) {
+          cur += dp + '/';
+          if (!seenDirs.has(cur)) {
+            seenDirs.add(cur);
+            entries.set(cur, { name: cur, data: Buffer.alloc(0), isDir: true, mode: 0o040755 });
+          }
+        }
+        const rawBuf = fs.readFileSync(abs);
+        const gzBuf = deterministicGzip(rawBuf);
+        feTotalGz += gzBuf.length;
+        entries.set(`sfm/src/maho/${normRel}.gz`, {
+          name: `sfm/src/maho/${normRel}.gz`,
+          data: gzBuf,
+          isDir: false,
+          mode: 0o100644,
+        });
+      }
+      console.log(
+        `Embedded standalone Vue 3 frontend: ${feFiles.length} files (${(feTotalGz / 1024).toFixed(1)} KiB gz, zero sourcemap bloat)`
+      );
+    } else if (process.env.CI) {
+      throw new Error(`Missing built standalone frontend at ${FRONTEND_DIST_DIR}; run npm --prefix frontend run build first.`);
+    } else {
+      console.warn(`Warning: ${FRONTEND_DIST_DIR} not found; falling back to legacy base ZIP frontend + panel/ overlay.`);
+      entries.set('sfm/src/maho/index.html.gz', {
+        name: 'sfm/src/maho/index.html.gz',
+        data: indexGz,
+        isDir: false,
+        mode: 0o100644,
+      });
+      entries.set('sfm/src/maho/Initialization.js.gz', {
+        name: 'sfm/src/maho/Initialization.js.gz',
+        data: initJsGz,
+        isDir: false,
+        mode: 0o100644,
+      });
+    }
 
     // Embed freshly built open-source companion APK if present (dist/base.apk or SFM_APK_PATH)
     const apkCandidate = process.env.SFM_APK_PATH || path.join(DIST_DIR, 'base.apk');

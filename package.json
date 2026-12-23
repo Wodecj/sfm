@@ -1,10 +1,11 @@
 {
   "name": "sfm-magisk",
-  "version": "20261223.16.0",
+  "version": "20261224.0.0",
   "private": true,
   "type": "module",
   "description": "SingBox For Magisk community-maintained build, scripts, configs, panel, and backend patches",
   "scripts": {
+    "build:frontend": "npm --prefix frontend run build",
     "build": "node scripts/build.mjs",
     "build:panel-script": "node scripts/build.mjs --panel-only",
     "test": "node --test tests/*.test.mjs"

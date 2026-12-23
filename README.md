@@ -2,7 +2,7 @@
 
 SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261223.16（纯 Go 静态守护进程 + 显示模块/面板/核心各自版本 + 启动自动测速首屏直出 + 开源 App + 官方 sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261223.16)**
+当前最新版本：**[v20261224（独立可编译 Vue 3 前端工程 + 纯 Go 守护进程 + 模块/面板/核心版本展示 + 开源 App + sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261224)**
 
 完整版本变动见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -40,50 +40,54 @@ SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置�
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261223.16.zip](https://github.com/Wodecj/sfm/releases/download/v20261223.16/SFM-20261223.16.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
-| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261223.16.apk](https://github.com/Wodecj/sfm/releases/download/v20261223.16/SFM-20261223.16.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
-| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261223.16.sh](https://github.com/Wodecj/sfm/releases/download/v20261223.16/SFM-20261223.16.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261224.zip](https://github.com/Wodecj/sfm/releases/download/v20261224/SFM-20261224.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
+| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261224.apk](https://github.com/Wodecj/sfm/releases/download/v20261224/SFM-20261224.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
+| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261224.sh](https://github.com/Wodecj/sfm/releases/download/v20261224/SFM-20261224.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
 | 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
 请从对应 [Release 页面](https://github.com/Wodecj/sfm/releases) 的 `SHA256SUMS.txt` 核对文件校验值。GitHub 自动生成的 Source code 压缩包仅含仓库源码，无法直接刷入。
 
 ## 只更新面板（单步升级与回退）
 
-将 `SFM-20261223.2.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
+将 `SFM-20261224.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
 
 ```sh
 # 1. 检查当前面板版本（只读，不修改文件）
-su -c 'sh /sdcard/Download/SFM-20261223.2.sh check'
+su -c 'sh /sdcard/Download/SFM-20261224.sh check'
 
 # 2. 一步升级（自动备份更新前版本）
-su -c 'sh /sdcard/Download/SFM-20261223.2.sh'
+su -c 'sh /sdcard/Download/SFM-20261224.sh'
 
 # 3. 如需回退到更新前版本
-su -c 'sh /sdcard/Download/SFM-20261223.2.sh restore'
+su -c 'sh /sdcard/Download/SFM-20261224.sh restore'
 ```
 
 ## 本地开发、测试与构建
 
-本仓库无需任何第三方 npm 依赖（仅需 Node.js >= 20）：
+根目录打包脚本无需第三方 npm 依赖（仅需 Node.js >= 20）；前端管理面板位于独立的 [frontend/](frontend/) 工程中：
 
 ```sh
-# 构建完整模块包 + 单步脚本 + SHA256SUMS.txt
+# 1. 编译独立 Vue 3 + Vite 管理面板（首次需先 cd frontend && npm install）
+npm run build:frontend
+
+# 2. 构建完整模块包 + 单步脚本 + SHA256SUMS.txt
 # 首次运行会自动下载并校验 SHA-256 的原版底包 SFM-202408160739.zip 到 vendor/
 npm run build
 
 # 仅构建单步面板更新脚本（dist/SFM-<version>.sh）
 npm run build:panel-script
 
-# 运行全部自动化测试（含 P1 后端真实 HTTP 集成测试）
+# 运行全部自动化测试（含真实 sing-box 1.14 配置校验与 README/产物一致性检查）
 npm test
 ```
 
 ## 目录结构
 
+- `frontend/`：完整、独立、可编译的 Vue 3 + Vite + Less 管理面板源码工程（含 Ace 编辑器、Clash API 控制页、主题背景与版本栏）
 - `daemon/`：纯 Go 静态编译守护进程源码（`sfm-daemon`：Web API、sing-box 1.14 编译层、AnyTLS/Clash/URI 订阅解析、纯 Go APK 标签读取、核心守护与 TUN/TProxy 网络控制）
 - `android-app/`：开源原生 Android WebView 配套 App 源码（`targetSdk=35`、原生相册选择器）
 - `module/`：Magisk / KernelSU / APatch 模块脚本、规则集与默认配置
-- `panel/`：管理面板 `index.html`（含全屏自定义背景、跨端同步与默认口令警告）与 `Initialization.js` 源码
+- `panel/`：面向老版本单步覆盖脚本（`SFM-*.sh`）的 `index.html` 与 `Initialization.js` 源码
 - `backend/`：P1/P2-1 阶段的 `sing-box 1.14` JS 编译参考实现与历史补丁测试
 - `scripts/`：零依赖确定性构建脚本与单步面板脚本生成器
 - `tests/`：Node.js 自动化测试套件
@@ -99,6 +103,7 @@ npm test
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261224 完整独立可编译 Vue 3 前端源码工程 & 修复 README 命令版本不一致](https://github.com/Wodecj/sfm/releases/tag/v20261224)
 - [v20261223.16 面板首页与设置页显示模块、面板、核心各自版本](https://github.com/Wodecj/sfm/releases/tag/v20261223.16)
 - [v20261223.15 加速核心启动自动测速并首屏同步展示（无需点返回重进）](https://github.com/Wodecj/sfm/releases/tag/v20261223.15)
 - [v20261223.14 修复编辑出站页「出站嵌套」与「引用出站提供者」列表为空](https://github.com/Wodecj/sfm/releases/tag/v20261223.14)

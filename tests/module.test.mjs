@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { readZip } from '../scripts/zip-utils.mjs';
 import { extractChangelogSection } from '../scripts/extract-changelog.mjs';
@@ -27,6 +28,20 @@ test('version.json has valid release metadata', () => {
   const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
   const sec = extractChangelogSection(changelog, meta.version);
   assert.ok(sec.body.length > 20, 'current version changelog section must be populated');
+
+  // README.md download links and single-step commands must stay in sync with version.json
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  assert.ok(readme.includes(`SFM-${meta.version}.zip`), 'README.md must link current ZIP');
+  assert.ok(readme.includes(`SFM-${meta.version}.apk`), 'README.md must link current APK');
+  assert.ok(readme.includes(`SFM-${meta.version}.sh`), 'README.md must link current single-step .sh');
+  assert.ok(
+    readme.includes(`sh /sdcard/Download/SFM-${meta.version}.sh check`),
+    'README.md single-step shell commands must match current version'
+  );
+  assert.ok(
+    readme.includes(`sh /sdcard/Download/SFM-${meta.version}.sh restore`),
+    'README.md restore shell command must match current version'
+  );
 });
 
 test('customize.sh is de-Termuxified, fixes P0 bugs, and drops 7777 permissions', () => {
@@ -101,6 +116,20 @@ test('built ZIP archive (if present in dist/) has clean entries, UTF-8 names, an
   assert.ok(entries.has('sfm/src/baseConfig.yaml'));
   assert.ok(entries.has('sfm/src/maho/index.html.gz'));
   assert.ok(entries.has('sfm/src/maho/Initialization.js.gz'));
+  if (fs.existsSync(path.join(ROOT, 'frontend', 'dist', 'index.html')) || process.env.CI) {
+    const builtHtml = zlib.gunzipSync(entries.get('sfm/src/maho/index.html.gz').data).toString('utf8');
+    assert.ok(
+      builtHtml.includes(`<meta name="sfm-panel-version" content="${meta.version}">`),
+      'built frontend index.html.gz must embed current sfm-panel-version'
+    );
+    assert.ok(!entries.has('sfm/src/maho/assets/index-Canb49GF.js.gz'), 'legacy 2024 prebuilt JS must be replaced');
+    const jsAssets = [...entries.keys()].filter((k) => k.startsWith('sfm/src/maho/assets/') && k.endsWith('.js.gz'));
+    assert.ok(jsAssets.length >= 2, 'built frontend must include compiled JS chunks');
+    for (const k of jsAssets) {
+      const jsText = zlib.gunzipSync(entries.get(k).data).toString('utf8');
+      assert.doesNotMatch(jsText, /sourceMappingURL=data:/, `${k} must not embed bloated inline sourcemaps`);
+    }
+  }
   assert.ok(entries.has('sfm/src/log/'));
   assert.ok(entries.has('sfm/RuleProviders/大陆相关-域名.srs'));
   assert.ok(!entries.has('sfm/RuleProviders/哔哩哔哩-域名.srs'), 'unused legacy Bilibili SRS should be removed');

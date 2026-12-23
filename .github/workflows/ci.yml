@@ -53,6 +53,11 @@ jobs:
           file ../dist/sfm-daemon
           ls -lh ../dist/sfm-daemon
 
+      - name: Build standalone Vue 3 frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+
       - name: Build module ZIP and single-step panel script
         run: npm run build
 
