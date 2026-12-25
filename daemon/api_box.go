@@ -6,6 +6,11 @@ import (
 	"strings"
 )
 
+func (a *App) handleSaveError(w http.ResponseWriter, label string, err error) {
+	a.logErr(label + "：" + err.Error())
+	writeText(w, http.StatusInternalServerError, label+"："+err.Error()+" 喵")
+}
+
 func (a *App) handleBoxLog(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -25,8 +30,12 @@ func (a *App) handleBoxLog(w http.ResponseWriter, r *http.Request) {
 		}
 		a.mu.Lock()
 		a.baseCfg["log"] = body
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -56,8 +65,12 @@ func (a *App) handleBoxNtp(w http.ResponseWriter, r *http.Request) {
 		} else {
 			a.baseCfg["ntp"] = body
 		}
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -110,8 +123,12 @@ func (a *App) handleBoxDNS(w http.ResponseWriter, r *http.Request) {
 			}
 			dm[k] = v
 		}
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -145,8 +162,12 @@ func (a *App) handleBoxDNSFakeIP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			dm["fakeip"] = body
 		}
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -171,8 +192,12 @@ func (a *App) handleBoxDNSHosts(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		dm := a.ensureDNSMapLocked()
 		dm["hosts"] = body
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -227,8 +252,12 @@ func (a *App) handleBoxDNSServers(w http.ResponseWriter, r *http.Request) {
 			reordered = append(reordered, m)
 		}
 		dm["servers"] = reordered
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 
 	case http.MethodPut:
@@ -276,8 +305,12 @@ func (a *App) handleBoxDNSServers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		dm["servers"] = srvs
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 
 	default:
@@ -347,8 +380,12 @@ func (a *App) handleBoxDNSServerByID(w http.ResponseWriter, r *http.Request, idS
 				dm["final"] = fallbackTag
 			}
 		}
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "删除 DNS 服务器后保存配置失败", err)
+			return
+		}
 		writeText(w, http.StatusOK, "删除成功 喵")
 
 	default:
@@ -390,11 +427,16 @@ func (a *App) handleBoxDNSRules(w http.ResponseWriter, r *http.Request) {
 				reordered = append(reordered, m)
 			}
 		}
+		var saveErr error
 		if len(reordered) == len(rules) {
 			dm["rules"] = reordered
-			_ = a.SaveBaseConfigLocked()
+			saveErr = a.SaveBaseConfigLocked()
 		}
 		a.mu.Unlock()
+		if saveErr != nil {
+			a.handleSaveError(w, "保存 DNS 规则顺序失败", saveErr)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -427,6 +469,7 @@ func (a *App) handleBoxInbounds(w http.ResponseWriter, r *http.Request) {
 				byTag[asStr(m["tag"])] = m
 			}
 		}
+		var saveErr error
 		if len(body.Order) == len(byTag) {
 			reordered := make([]any, 0, len(body.Order))
 			for _, tag := range body.Order {
@@ -436,10 +479,14 @@ func (a *App) handleBoxInbounds(w http.ResponseWriter, r *http.Request) {
 			}
 			if len(reordered) == len(inbs) {
 				a.baseCfg["inbounds"] = reordered
-				_ = a.SaveBaseConfigLocked()
+				saveErr = a.SaveBaseConfigLocked()
 			}
 		}
 		a.mu.Unlock()
+		if saveErr != nil {
+			a.handleSaveError(w, "保存入站顺序失败", saveErr)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -508,8 +555,12 @@ func (a *App) handleBoxOutbounds(w http.ResponseWriter, r *http.Request) {
 			reordered = append(reordered, m)
 		}
 		a.baseCfg["outbounds"] = append(fixed, reordered...)
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 
 	case http.MethodPut:
@@ -548,8 +599,12 @@ func (a *App) handleBoxOutbounds(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.baseCfg["outbounds"] = append(fixed, groups...)
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 
 	default:
@@ -586,8 +641,12 @@ func (a *App) handleBoxOutboundByID(w http.ResponseWriter, r *http.Request, idSt
 		}
 		groups = append(groups[:idx], groups[idx+1:]...)
 		a.baseCfg["outbounds"] = append(fixed, groups...)
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "删除出站后保存配置失败", err)
+			return
+		}
 		writeText(w, http.StatusOK, "删除成功 喵")
 
 	default:
@@ -621,8 +680,12 @@ func (a *App) handleBoxRoute(w http.ResponseWriter, r *http.Request) {
 				rm[k] = v
 			}
 		}
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存配置失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)

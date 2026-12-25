@@ -78,11 +78,8 @@ jobs:
           npm --prefix frontend ci
           npm --prefix frontend run build
 
-      - name: Build full module ZIP, single-step panel script, and SHA256SUMS
+      - name: Build full module ZIP and SHA256SUMS
         run: npm run build
-
-      - name: Validate generated panel script syntax
-        run: sh -n "dist/SFM-${{ steps.meta.outputs.version }}.sh"
 
       - name: Run full automated tests (including built artifacts and real sing-box check)
         run: npm test
@@ -98,7 +95,7 @@ jobs:
           TITLE=$(node scripts/extract-changelog.mjs --title-only)
           node scripts/extract-changelog.mjs --out "${NOTES_FILE}"
 
-          ASSETS=("dist/SFM-${VER}.zip" "dist/SFM-${VER}.sh" "dist/SHA256SUMS.txt")
+          ASSETS=("dist/SFM-${VER}.zip" "dist/SHA256SUMS.txt")
           if [ -f "dist/SFM-${VER}.apk" ]; then
             ASSETS+=("dist/SFM-${VER}.apk")
           fi

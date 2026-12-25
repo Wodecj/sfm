@@ -4,14 +4,12 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { deterministicGzip, extractFileFromTarGz, readZip, writeZip } from './zip-utils.mjs';
-import { generatePanelScript } from './generate-panel-script.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const VENDOR_DIR = path.join(ROOT, 'vendor');
 const DIST_DIR = path.join(ROOT, 'dist');
 const MODULE_DIR = path.join(ROOT, 'module');
-const PANEL_DIR = path.join(ROOT, 'panel');
 const FRONTEND_DIST_DIR = path.join(ROOT, 'frontend', 'dist');
 
 function sha256(buf) {
@@ -86,33 +84,12 @@ function renderModuleProp(meta) {
 }
 
 async function main() {
-  const panelOnly = process.argv.includes('--panel-only');
   const meta = readJson(path.join(ROOT, 'version.json'));
   fs.mkdirSync(DIST_DIR, { recursive: true });
 
-  const indexHtml = fs.readFileSync(path.join(PANEL_DIR, 'index.html'));
-  const initJs = fs.readFileSync(path.join(PANEL_DIR, 'Initialization.js'));
-  const indexGz = deterministicGzip(indexHtml);
-  const initJsGz = deterministicGzip(initJs);
-
-  // 1. Always build single-step panel upgrade script.
-  const panelScript = generatePanelScript({
-    version: meta.version,
-    indexGz,
-    initJsGz,
-    knownPanelHashes: meta.knownPanelHashes,
-    knownInitJsHashes: meta.knownInitJsHashes,
-  });
-  const panelScriptName = `SFM-${meta.version}.sh`;
-  const panelScriptPath = path.join(DIST_DIR, panelScriptName);
-  fs.writeFileSync(panelScriptPath, panelScript, 'utf8');
-
-  const artifacts = [
-    { name: panelScriptName, sha: sha256(Buffer.from(panelScript, 'utf8')), size: Buffer.byteLength(panelScript, 'utf8') },
-  ];
-
-  if (!panelOnly) {
-    // 2. Build full Magisk/KSU/APatch module ZIP from verified upstream base + repo overlays.
+  const artifacts = [];
+  {
+    // Build full Magisk/KSU/APatch module ZIP from verified upstream base + repo overlays.
     const baseZipBuf = ensureBaseZip(meta);
     const entries = readZip(baseZipBuf);
 
@@ -136,50 +113,24 @@ async function main() {
       );
     }
 
-    // P2-2: Pure-Go static daemon replaces legacy Termux Node.js bundle, handle, and converter
-    if (meta.useGoDaemon) {
-      const daemonCandidate = process.env.SFM_DAEMON_PATH || path.join(DIST_DIR, 'sfm-daemon');
-      entries.delete('sfm/bundle');
-      entries.delete('handle');
-      entries.delete('sfm/converter');
-      if (fs.existsSync(daemonCandidate)) {
-        const daemonBuf = fs.readFileSync(daemonCandidate);
-        entries.set('sfm/sfm-daemon', {
-          name: 'sfm/sfm-daemon',
-          data: daemonBuf,
-          isDir: false,
-          mode: 0o100755,
-        });
-        console.log(`Embedded pure-Go sfm-daemon: ${(daemonBuf.length / 1024 / 1024).toFixed(2)} MiB`);
-      } else if (process.env.CI) {
-        throw new Error(`Missing compiled pure-Go daemon binary at ${daemonCandidate}`);
-      } else {
-        console.warn(`Warning: ${daemonCandidate} not found locally; ZIP will omit sfm/sfm-daemon until compiled with Go.`);
-      }
-    } else if (meta.patchBackend) {
-      const { patchBundle, patchHandle } = await import('../backend/patch-bundle.mjs');
-      const bundleEntry = entries.get('sfm/bundle');
-      const handleEntry = entries.get('handle');
-      if (!bundleEntry || !handleEntry) {
-        throw new Error('Base ZIP missing sfm/bundle or handle');
-      }
-      const patchedBundle = patchBundle(bundleEntry.data.toString('utf8'), { version: meta.version });
-      const patchedHandle = patchHandle(handleEntry.data.toString('utf8'));
-      entries.set('sfm/bundle', {
-        name: 'sfm/bundle',
-        data: Buffer.from(patchedBundle, 'utf8'),
+    // Pure-Go static daemon replaces legacy Termux Node.js bundle, handle, and converter
+    const daemonCandidate = process.env.SFM_DAEMON_PATH || path.join(DIST_DIR, 'sfm-daemon');
+    entries.delete('sfm/bundle');
+    entries.delete('handle');
+    entries.delete('sfm/converter');
+    if (fs.existsSync(daemonCandidate)) {
+      const daemonBuf = fs.readFileSync(daemonCandidate);
+      entries.set('sfm/sfm-daemon', {
+        name: 'sfm/sfm-daemon',
+        data: daemonBuf,
         isDir: false,
-        mode: 0o100644,
+        mode: 0o100755,
       });
-      entries.set('handle', {
-        name: 'handle',
-        data: Buffer.from(patchedHandle, 'utf8'),
-        isDir: false,
-        mode: 0o100644,
-      });
-      console.log(
-        `Patched backend: sfm/bundle ${(bundleEntry.data.length / 1024).toFixed(0)} KiB -> ${(Buffer.byteLength(patchedBundle, 'utf8') / 1024).toFixed(0)} KiB`
-      );
+      console.log(`Embedded pure-Go sfm-daemon: ${(daemonBuf.length / 1024 / 1024).toFixed(2)} MiB`);
+    } else if (process.env.CI) {
+      throw new Error(`Missing compiled pure-Go daemon binary at ${daemonCandidate}`);
+    } else {
+      console.warn(`Warning: ${daemonCandidate} not found locally; ZIP will omit sfm/sfm-daemon until compiled with Go.`);
     }
 
     // Overlay all source files from module/
@@ -193,7 +144,7 @@ async function main() {
       });
     }
 
-    // Overlay generated module.prop & panel assets
+    // Overlay generated module.prop & compiled standalone Vue 3 frontend assets
     entries.set('module.prop', {
       name: 'module.prop',
       data: Buffer.from(renderModuleProp(meta), 'utf8'),
@@ -201,56 +152,40 @@ async function main() {
       mode: 0o100644,
     });
 
-    if (fs.existsSync(path.join(FRONTEND_DIST_DIR, 'index.html'))) {
-      // Replace legacy 2024 prebuilt frontend completely with freshly compiled standalone frontend/dist/
-      for (const k of [...entries.keys()]) {
-        if (k.startsWith('sfm/src/maho/')) entries.delete(k);
-      }
-      entries.set('sfm/src/maho/', { name: 'sfm/src/maho/', data: Buffer.alloc(0), isDir: true, mode: 0o040755 });
-      const feFiles = walkFiles(FRONTEND_DIST_DIR);
-      let feTotalGz = 0;
-      const seenDirs = new Set(['sfm/src/maho/']);
-      for (const { abs, rel } of feFiles) {
-        const normRel = rel.replace(/\\/g, '/');
-        const dirParts = normRel.split('/').slice(0, -1);
-        let cur = 'sfm/src/maho/';
-        for (const dp of dirParts) {
-          cur += dp + '/';
-          if (!seenDirs.has(cur)) {
-            seenDirs.add(cur);
-            entries.set(cur, { name: cur, data: Buffer.alloc(0), isDir: true, mode: 0o040755 });
-          }
+    if (!fs.existsSync(path.join(FRONTEND_DIST_DIR, 'index.html'))) {
+      throw new Error(`Missing built standalone frontend at ${FRONTEND_DIST_DIR}; run npm run build:frontend first.`);
+    }
+    for (const k of [...entries.keys()]) {
+      if (k.startsWith('sfm/src/maho/')) entries.delete(k);
+    }
+    entries.set('sfm/src/maho/', { name: 'sfm/src/maho/', data: Buffer.alloc(0), isDir: true, mode: 0o040755 });
+    const feFiles = walkFiles(FRONTEND_DIST_DIR);
+    let feTotalGz = 0;
+    const seenDirs = new Set(['sfm/src/maho/']);
+    for (const { abs, rel } of feFiles) {
+      const normRel = rel.replace(/\\/g, '/');
+      const dirParts = normRel.split('/').slice(0, -1);
+      let cur = 'sfm/src/maho/';
+      for (const dp of dirParts) {
+        cur += dp + '/';
+        if (!seenDirs.has(cur)) {
+          seenDirs.add(cur);
+          entries.set(cur, { name: cur, data: Buffer.alloc(0), isDir: true, mode: 0o040755 });
         }
-        const rawBuf = fs.readFileSync(abs);
-        const gzBuf = deterministicGzip(rawBuf);
-        feTotalGz += gzBuf.length;
-        entries.set(`sfm/src/maho/${normRel}.gz`, {
-          name: `sfm/src/maho/${normRel}.gz`,
-          data: gzBuf,
-          isDir: false,
-          mode: 0o100644,
-        });
       }
-      console.log(
-        `Embedded standalone Vue 3 frontend: ${feFiles.length} files (${(feTotalGz / 1024).toFixed(1)} KiB gz, zero sourcemap bloat)`
-      );
-    } else if (process.env.CI) {
-      throw new Error(`Missing built standalone frontend at ${FRONTEND_DIST_DIR}; run npm --prefix frontend run build first.`);
-    } else {
-      console.warn(`Warning: ${FRONTEND_DIST_DIR} not found; falling back to legacy base ZIP frontend + panel/ overlay.`);
-      entries.set('sfm/src/maho/index.html.gz', {
-        name: 'sfm/src/maho/index.html.gz',
-        data: indexGz,
-        isDir: false,
-        mode: 0o100644,
-      });
-      entries.set('sfm/src/maho/Initialization.js.gz', {
-        name: 'sfm/src/maho/Initialization.js.gz',
-        data: initJsGz,
+      const rawBuf = fs.readFileSync(abs);
+      const gzBuf = deterministicGzip(rawBuf);
+      feTotalGz += gzBuf.length;
+      entries.set(`sfm/src/maho/${normRel}.gz`, {
+        name: `sfm/src/maho/${normRel}.gz`,
+        data: gzBuf,
         isDir: false,
         mode: 0o100644,
       });
     }
+    console.log(
+      `Embedded standalone Vue 3 frontend: ${feFiles.length} files (${(feTotalGz / 1024).toFixed(1)} KiB gz, zero sourcemap bloat)`
+    );
 
     // Embed freshly built open-source companion APK if present (dist/base.apk or SFM_APK_PATH)
     const apkCandidate = process.env.SFM_APK_PATH || path.join(DIST_DIR, 'base.apk');
@@ -293,15 +228,13 @@ async function main() {
     artifacts.unshift({ name: outZipName, sha: sha256(outZipBuf), size: outZipBuf.length });
   }
 
-  // Write SHA256SUMS.txt + panel hash manifest for CI & release notes
+  // Write SHA256SUMS.txt + build manifest for CI & release notes
   const sums = artifacts.map((a) => `${a.sha}  ${a.name}`).join('\n') + '\n';
   fs.writeFileSync(path.join(DIST_DIR, 'SHA256SUMS.txt'), sums, 'utf8');
 
   const manifest = {
     version: meta.version,
     versionCode: meta.versionCode,
-    indexHtmlGzSha256: sha256(indexGz),
-    initJsGzSha256: sha256(initJsGz),
     artifacts,
   };
   fs.writeFileSync(path.join(DIST_DIR, 'build-manifest.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
@@ -310,8 +243,6 @@ async function main() {
   for (const a of artifacts) {
     console.log(`  ${a.sha}  ${a.name} (${(a.size / 1024).toFixed(1)} KiB)`);
   }
-  console.log(`  index.html.gz sha256:        ${manifest.indexHtmlGzSha256}`);
-  console.log(`  Initialization.js.gz sha256: ${manifest.initJsGzSha256}`);
 }
 
 main().catch((err) => {

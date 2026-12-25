@@ -2,7 +2,7 @@
 
 SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261224.1（自定义字体大小与颜色 + 独立可编译 Vue 3 前端工程 + 纯 Go 守护进程 + 开源 App + sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261224.1)**
+当前最新版本：**[v20261225（稳定性与安全加固 + 精简遗留代码 + 独立 Vue 3 前端 + 纯 Go 守护进程 + 开源 App + sing-box v1.14.10）](https://github.com/Wodecj/sfm/releases/tag/v20261225)**
 
 完整版本变动见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -40,27 +40,13 @@ SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置�
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261224.1.zip](https://github.com/Wodecj/sfm/releases/download/v20261224.1/SFM-20261224.1.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
-| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261224.1.apk](https://github.com/Wodecj/sfm/releases/download/v20261224.1/SFM-20261224.1.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
-| 仅更新管理面板（不含核心与后端修复） | 下载单步脚本 [SFM-20261224.1.sh](https://github.com/Wodecj/sfm/releases/download/v20261224.1/SFM-20261224.1.sh)，支持从原版/R1、`v20261222`、`v20261222.1`、`v20261223` 一步升级。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261225.zip](https://github.com/Wodecj/sfm/releases/download/v20261225/SFM-20261225.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
+| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261225.apk](https://github.com/Wodecj/sfm/releases/download/v20261225/SFM-20261225.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
 | 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
+> 自 `v20261225` 起，已移除与新版独立 Vue 3 前端不兼容的旧版单步 `.sh` 面板脚本，请直接使用 Magisk / KSU / APatch 在线「更新」或覆盖刷入 `SFM-*.zip`（自动保留全部配置、订阅和背景，并自动清理旧备份，仅保留最近 2 份）。
+
 请从对应 [Release 页面](https://github.com/Wodecj/sfm/releases) 的 `SHA256SUMS.txt` 核对文件校验值。GitHub 自动生成的 Source code 压缩包仅含仓库源码，无法直接刷入。
-
-## 只更新面板（单步升级与回退）
-
-将 `SFM-20261224.1.sh` 保存到手机 `/sdcard/Download/` 目录，在临时授权 Root 的 Termux 中执行：
-
-```sh
-# 1. 检查当前面板版本（只读，不修改文件）
-su -c 'sh /sdcard/Download/SFM-20261224.1.sh check'
-
-# 2. 一步升级（自动备份更新前版本）
-su -c 'sh /sdcard/Download/SFM-20261224.1.sh'
-
-# 3. 如需回退到更新前版本
-su -c 'sh /sdcard/Download/SFM-20261224.1.sh restore'
-```
 
 ## 本地开发、测试与构建
 
@@ -70,28 +56,23 @@ su -c 'sh /sdcard/Download/SFM-20261224.1.sh restore'
 # 1. 编译独立 Vue 3 + Vite 管理面板（首次需先 cd frontend && npm install）
 npm run build:frontend
 
-# 2. 构建完整模块包 + 单步脚本 + SHA256SUMS.txt
+# 2. 构建完整模块包 + SHA256SUMS.txt
 # 首次运行会自动下载并校验 SHA-256 的原版底包 SFM-202408160739.zip 到 vendor/
 npm run build
 
-# 仅构建单步面板更新脚本（dist/SFM-<version>.sh）
-npm run build:panel-script
-
-# 运行全部自动化测试（含真实 sing-box 1.14 配置校验与 README/产物一致性检查）
+# 运行全部自动化测试（含真实 sing-box 1.14 配置校验与安全回归测试）
 npm test
 ```
 
 ## 目录结构
 
-- `frontend/`：完整、独立、可编译的 Vue 3 + Vite + Less 管理面板源码工程（含 Ace 编辑器、Clash API 控制页、主题背景与版本栏）
+- `frontend/`：完整、独立、可编译的 Vue 3 + Vite + Less 管理面板源码工程（含 Ace 编辑器、Clash API 控制页、外观与背景及版本栏）
 - `daemon/`：纯 Go 静态编译守护进程源码（`sfm-daemon`：Web API、sing-box 1.14 编译层、AnyTLS/Clash/URI 订阅解析、纯 Go APK 标签读取、核心守护与 TUN/TProxy 网络控制）
 - `android-app/`：开源原生 Android WebView 配套 App 源码（`targetSdk=35`、原生相册选择器）
 - `module/`：Magisk / KernelSU / APatch 模块脚本、规则集与默认配置
-- `panel/`：面向老版本单步覆盖脚本（`SFM-*.sh`）的 `index.html` 与 `Initialization.js` 源码
-- `backend/`：P1/P2-1 阶段的 `sing-box 1.14` JS 编译参考实现与历史补丁测试
-- `scripts/`：零依赖确定性构建脚本与单步面板脚本生成器
+- `scripts/`：零依赖确定性构建脚本与更新日志提取器
 - `tests/`：Node.js 自动化测试套件
-- `.github/workflows/`：CI 测试（含 Go 单测/竞态检测、APK 编译与真实 `sing-box v1.14.10 check`）与 Tag 自动构建发布流水线
+- `.github/workflows/`：CI 测试（含 Go 单测/竞态检测、APK 编译、前端编译与真实 `sing-box v1.14.10 check`）与 Tag 自动构建发布流水线
 
 ## 安装前注意事项
 
@@ -103,6 +84,7 @@ npm test
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261225 稳定性与安全加固（修复 #1～#8）及精简遗留冗余代码](https://github.com/Wodecj/sfm/releases/tag/v20261225)
 - [v20261224.1 新增自定义字体大小与字体颜色（支持实时预览与跨端同步）](https://github.com/Wodecj/sfm/releases/tag/v20261224.1)
 - [v20261224 完整独立可编译 Vue 3 前端源码工程 & 修复 README 命令版本不一致](https://github.com/Wodecj/sfm/releases/tag/v20261224)
 - [v20261223.16 面板首页与设置页显示模块、面板、核心各自版本](https://github.com/Wodecj/sfm/releases/tag/v20261223.16)

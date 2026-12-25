@@ -37,14 +37,12 @@ ${body}
 
 ### Magisk / KernelSU / APatch 更新方式
 
-- **方式一（Magisk / KSU / APatch 直接覆盖安装）**：下载下方 \`SFM-${version}.zip\`（不要下 Source code 压缩包）→ 模块 → 从本地安装 → 刷入后重启即可。增量更新会自动保留订阅、\`box.json\`、\`config.yaml\`、\`baseConfig.yaml\` 和已保存的背景。
-  - 若已安装 \`v20261223.2\` 及以上版本，也可直接在模块列表中点击「更新」按钮一键在线升级。
-- **方式二（Android 14/15 应用隔离导致找不到 Termux 依赖时）**：将 \`SFM-${version}.zip\` 放入 \`/sdcard/Download/\`，临时给 Termux 授权 Root，执行：
+- **方式一（推荐 · Magisk / KSU / APatch 在线更新或本地覆盖）**：已安装 \`v20261223.2\` 及以上版本直接在模块列表中点击「更新」即可；或下载下方 \`SFM-${version}.zip\`（不要下 Source code 压缩包）→ 模块 → 从本地安装 → 刷入后重启即可。增量更新会自动保留订阅、\`box.json\`、\`config.yaml\`、\`baseConfig.yaml\` 和已保存的背景，并自动清理旧备份（仅保留最近 2 份）。
+- **方式二（命令行刷入，无需 Termux）**：将 \`SFM-${version}.zip\` 放入 \`/sdcard/Download/\`，在 Root 终端执行：
   \`\`\`sh
   su -c 'magisk --install-module /sdcard/Download/SFM-${version}.zip'
   \`\`\`
-  安装完成后重启手机并关闭 Termux 临时 Root 授权。
-- **仅更新管理面板（不含后端改动）**：下载 \`SFM-${version}.sh\` 到 \`/sdcard/Download/\`，在临时授权 Root 的 Termux 中执行 \`su -c 'sh /sdcard/Download/SFM-${version}.sh'\`（支持从原版/R1 及历代版本一步升级，支持 \`check\` / \`install\` / \`restore\`）。
+- **单独更新配套 App**：下载下方 \`SFM-${version}.apk\` 直接安装（首次从旧壳切换时需先卸载旧版 \`神秘\` App）。
 
 ### 文件列表与 SHA-256
 

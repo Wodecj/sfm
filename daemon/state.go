@@ -295,8 +295,11 @@ func (a *App) LoadBaseConfig() error {
 	}
 	a.baseCfg = m
 	if migratedCount > 0 {
-		_ = a.SaveBaseConfigLocked()
-		a.logInfo(fmt.Sprintf("已自动迁移 %d 条旧版失效规则集链接至 MetaCubeX 规则源", migratedCount))
+		if err := a.SaveBaseConfigLocked(); err != nil {
+			a.logWarn("保存迁移后的 baseConfig.yaml 失败：" + err.Error())
+		} else {
+			a.logInfo(fmt.Sprintf("已自动迁移 %d 条旧版失效规则集链接至 MetaCubeX 规则源", migratedCount))
+		}
 	}
 	return nil
 }

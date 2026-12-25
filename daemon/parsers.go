@@ -744,13 +744,20 @@ func parseClashProxy(p map[string]any) map[string]any {
 }
 
 func (a *App) UpdateProvider(prov map[string]any) error {
+	a.mu.RLock()
 	name := asStr(prov["name"])
 	typ := asStr(prov["type"])
+	link := asStr(prov["subLink"])
+	ua := asStr(prov["userAgent"])
+	timeoutSec := asInt(prov["timeout"])
+	a.mu.RUnlock()
+
 	if name == "" {
 		return fmt.Errorf("缺少出站提供者名称")
 	}
 
 	var rawContent string
+	var subUserInfoHdr, pageURLHdr string
 	if typ == "local" {
 		p := filepath.Join(a.pathFileProviders(), name+".yaml")
 		b, err := os.ReadFile(p)
@@ -759,15 +766,12 @@ func (a *App) UpdateProvider(prov map[string]any) error {
 		}
 		rawContent = string(b)
 	} else {
-		link := asStr(prov["subLink"])
 		if link == "" {
 			return fmt.Errorf("缺少订阅链接")
 		}
-		ua := asStr(prov["userAgent"])
 		if ua == "" {
 			ua = "clash.meta"
 		}
-		timeoutSec := asInt(prov["timeout"])
 		if timeoutSec <= 0 {
 			timeoutSec = 30
 		}
@@ -790,27 +794,47 @@ func (a *App) UpdateProvider(prov map[string]any) error {
 			return err
 		}
 		rawContent = string(b)
-
-		a.mu.Lock()
-		prov["timeStamp"] = time.Now().UnixMilli()
-		subInfo, _ := prov["subInfo"].(map[string]any)
-		if subInfo == nil {
-			subInfo = map[string]any{}
-			prov["subInfo"] = subInfo
-		}
-		if ui := resp.Header.Get("subscription-userinfo"); ui != "" {
-			subInfo["info"] = parseSubUserInfo(ui)
-		}
-		if pg := resp.Header.Get("profile-web-page-url"); pg != "" {
-			subInfo["pageUrl"] = pg
-		}
-		a.mu.Unlock()
+		subUserInfoHdr = resp.Header.Get("subscription-userinfo")
+		pageURLHdr = resp.Header.Get("profile-web-page-url")
 	}
 
 	nodes, err := ParseSubscriptionContent(rawContent)
 	if err != nil {
 		return err
 	}
+
+	// Re-verify the provider still exists (and link unchanged for remote) before writing cache or metadata
+	a.mu.Lock()
+	var live map[string]any
+	if rawList, ok := a.baseCfg["outbound_providers"].([]any); ok {
+		for _, it := range rawList {
+			if m, ok := it.(map[string]any); ok && asStr(m["name"]) == name && asStr(m["type"]) == typ {
+				if typ != "remote" || asStr(m["subLink"]) == link {
+					live = m
+					break
+				}
+			}
+		}
+	}
+	if live == nil {
+		a.mu.Unlock()
+		return fmt.Errorf("订阅 %s 已删除或修改，跳过过期更新结果", name)
+	}
+	if typ != "local" {
+		live["timeStamp"] = time.Now().UnixMilli()
+		subInfo, _ := live["subInfo"].(map[string]any)
+		if subInfo == nil {
+			subInfo = map[string]any{}
+			live["subInfo"] = subInfo
+		}
+		if subUserInfoHdr != "" {
+			subInfo["info"] = parseSubUserInfo(subUserInfoHdr)
+		}
+		if pageURLHdr != "" {
+			subInfo["pageUrl"] = pageURLHdr
+		}
+	}
+	a.mu.Unlock()
 
 	payload, err := json.MarshalIndent(map[string]any{"outbounds": nodes}, "", "  ")
 	if err != nil {
@@ -842,7 +866,9 @@ func (a *App) UpdateAllProviders() {
 		}
 	}
 	a.mu.Lock()
-	_ = a.SaveBaseConfigLocked()
+	if err := a.SaveBaseConfigLocked(); err != nil {
+		a.logErr("保存订阅元数据失败：" + err.Error())
+	}
 	a.mu.Unlock()
 }
 
@@ -892,7 +918,9 @@ func (a *App) StartAutoSubLoop() {
 						_ = a.UpdateProvider(p)
 					}
 					a.mu.Lock()
-					_ = a.SaveBaseConfigLocked()
+					if err := a.SaveBaseConfigLocked(); err != nil {
+						a.logErr("保存订阅元数据失败：" + err.Error())
+					}
 					a.mu.Unlock()
 				}
 			}

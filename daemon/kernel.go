@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,24 +18,33 @@ import (
 
 const tproxyTable = 222
 
+var validIfaceNameRe = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,15}$`)
+
+func validIfaceName(dev string) bool {
+	return validIfaceNameRe.MatchString(dev)
+}
+
 type KernelController struct {
 	app *App
 
-	mu          sync.Mutex
-	rt          KernelRuntime
-	cmd         *exec.Cmd
-	clashProxy  *ClashCompatProxy
-	guardActive bool
-	guardBusy   bool
+	opMu         sync.Mutex
+	mu           sync.Mutex
+	rt           KernelRuntime
+	cmd          *exec.Cmd
+	exitDone     chan struct{}
+	guardTimer   *time.Timer
+	clashProxy   *ClashCompatProxy
+	guardActive  bool
+	guardBusy    bool
 	stopCPU      chan struct{}
 	stopAP       chan struct{}
 	stopTProxyCh chan struct{}
-	tproxyV4    []string
-	tproxyV6    []string
-	tproxyPort  int
-	tproxyMark  int
-	tproxyIPv6  bool
-	tproxyOn    bool
+	tproxyV4     []string
+	tproxyV6     []string
+	tproxyPort   int
+	tproxyMark   int
+	tproxyIPv6   bool
+	tproxyOn     bool
 }
 
 func NewKernelController(app *App) *KernelController {
@@ -327,8 +337,14 @@ func (k *KernelController) startInner() error {
 	}
 
 	mode := k.detectInboundMode(compiled)
+	exitDone := make(chan struct{})
 	k.mu.Lock()
 	k.cmd = cmd
+	k.exitDone = exitDone
+	if k.guardTimer != nil {
+		k.guardTimer.Stop()
+		k.guardTimer = nil
+	}
 	k.rt.Running = true
 	k.rt.PID = cmd.Process.Pid
 	k.rt.WorkMode = mode.Mode
@@ -392,31 +408,39 @@ func (k *KernelController) startInner() error {
 		k.guardActive = true
 		k.mu.Unlock()
 	} else {
-		time.AfterFunc(2*time.Second, func() {
+		k.mu.Lock()
+		k.guardTimer = time.AfterFunc(2*time.Second, func() {
 			k.mu.Lock()
-			if k.rt.Running {
+			if k.rt.Running && k.cmd == cmd {
 				k.guardActive = true
 			}
+			k.guardTimer = nil
 			k.mu.Unlock()
 		})
+		k.mu.Unlock()
 	}
 
 	// Event-driven process exit & watchdog (replaces 100ms busy polling)
-	go func(c *exec.Cmd) {
+	go func(c *exec.Cmd, done chan struct{}) {
 		_ = c.Wait()
-		k.onProcessExit(c)
-	}(cmd)
+		k.onProcessExit(c, done)
+	}(cmd, exitDone)
 
 	return nil
 }
 
-func (k *KernelController) onProcessExit(c *exec.Cmd) {
+func (k *KernelController) onProcessExit(c *exec.Cmd, done chan struct{}) {
 	k.stopCPUMonitor()
 	k.stopClashProxy()
 
 	k.mu.Lock()
+	if k.guardTimer != nil {
+		k.guardTimer.Stop()
+		k.guardTimer = nil
+	}
 	if k.cmd != c {
 		k.mu.Unlock()
+		close(done)
 		return
 	}
 	wasAP := k.rt.APEnabled && k.rt.APMode == "tun"
@@ -426,6 +450,7 @@ func (k *KernelController) onProcessExit(c *exec.Cmd) {
 	k.rt.PID = -1
 	k.rt.CPU = ""
 	k.cmd = nil
+	k.exitDone = nil
 	k.mu.Unlock()
 
 	if wasAP {
@@ -435,6 +460,7 @@ func (k *KernelController) onProcessExit(c *exec.Cmd) {
 		k.stopTProxy()
 	}
 	k.app.logInfo("核心关闭")
+	close(done)
 
 	if shouldGuard {
 		k.runWatchdog()
@@ -458,14 +484,25 @@ func (k *KernelController) runWatchdog() {
 
 	k.app.logWarn("检测到核心关闭，现开始尝试重启核心")
 	for i := 1; i <= 3; i++ {
+		k.opMu.Lock()
 		k.mu.Lock()
-		active := k.guardActive
+		active := k.guardActive && !k.rt.Running && k.rt.State == 0
+		if active {
+			k.rt.State = 3
+		}
 		k.mu.Unlock()
 		if !active {
+			k.opMu.Unlock()
 			return
 		}
 		k.app.logInfo(fmt.Sprintf("进行第 %d 次重启", i))
-		if err := k.startInner(); err == nil {
+		err := k.startInner()
+		k.mu.Lock()
+		k.rt.State = 0
+		k.mu.Unlock()
+		k.opMu.Unlock()
+
+		if err == nil {
 			time.Sleep(3 * time.Second)
 			if k.IsRunning() {
 				k.app.logInfo("守护成功")
@@ -481,6 +518,9 @@ func (k *KernelController) runWatchdog() {
 }
 
 func (k *KernelController) Start() error {
+	k.opMu.Lock()
+	defer k.opMu.Unlock()
+
 	k.mu.Lock()
 	if k.rt.State != 0 {
 		st := k.rt.State
@@ -505,27 +545,46 @@ func (k *KernelController) Start() error {
 func (k *KernelController) stopInner() {
 	k.mu.Lock()
 	k.guardActive = false
+	if k.guardTimer != nil {
+		k.guardTimer.Stop()
+		k.guardTimer = nil
+	}
 	cmd := k.cmd
+	done := k.exitDone
 	k.mu.Unlock()
 
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
-			k.mu.Lock()
-			still := k.rt.Running
-			k.mu.Unlock()
-			if !still {
+		if done != nil {
+			select {
+			case <-done:
 				return
+			case <-time.After(5 * time.Second):
 			}
-			time.Sleep(100 * time.Millisecond)
+			_ = cmd.Process.Kill()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+			}
+			return
 		}
 		_ = cmd.Process.Kill()
-		time.Sleep(200 * time.Millisecond)
 	}
 }
 
 func (k *KernelController) Stop() error {
+	// Cancel watchdog immediately before waiting for opMu
+	k.mu.Lock()
+	k.guardActive = false
+	if k.guardTimer != nil {
+		k.guardTimer.Stop()
+		k.guardTimer = nil
+	}
+	k.mu.Unlock()
+
+	k.opMu.Lock()
+	defer k.opMu.Unlock()
+
 	k.mu.Lock()
 	if k.rt.State != 0 {
 		st := k.rt.State
@@ -548,6 +607,17 @@ func (k *KernelController) Stop() error {
 }
 
 func (k *KernelController) Restart() error {
+	k.mu.Lock()
+	k.guardActive = false
+	if k.guardTimer != nil {
+		k.guardTimer.Stop()
+		k.guardTimer = nil
+	}
+	k.mu.Unlock()
+
+	k.opMu.Lock()
+	defer k.opMu.Unlock()
+
 	k.mu.Lock()
 	if k.rt.State != 0 {
 		st := k.rt.State
@@ -645,8 +715,8 @@ func (k *KernelController) stopCPUMonitor() {
 
 // --- Android TUN APMode (fixed rt_tables lookup) ---
 
-func runQuiet(cmdStr string) {
-	_ = exec.Command("sh", "-c", cmdStr).Run()
+func runCmdQuiet(bin string, args ...string) {
+	_ = exec.Command(bin, args...).Run()
 }
 
 func lookupRTTable(dev string) int {
@@ -666,6 +736,9 @@ func lookupRTTable(dev string) int {
 }
 
 func applyTunAPRules(dev string, idx int, add bool) {
+	if !validIfaceName(dev) {
+		return
+	}
 	op := "-D"
 	ipOp := "del"
 	if add {
@@ -673,25 +746,30 @@ func applyTunAPRules(dev string, idx int, add bool) {
 		ipOp = "add"
 	}
 	for _, cidr := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"} {
-		runQuiet(fmt.Sprintf("iptables -w 100 %s FORWARD -s %s -o %s -j ACCEPT", op, cidr, dev))
-		runQuiet(fmt.Sprintf("iptables -w 100 %s PREROUTING -t nat ! -i %s -s %s -p udp --dport 53 -j DNAT --to 1.1.1.1", op, dev, cidr))
+		runCmdQuiet("iptables", "-w", "100", op, "FORWARD", "-s", cidr, "-o", dev, "-j", "ACCEPT")
+		runCmdQuiet("iptables", "-w", "100", op, "PREROUTING", "-t", "nat", "!", "-i", dev, "-s", cidr, "-p", "udp", "--dport", "53", "-j", "DNAT", "--to", "1.1.1.1")
 	}
-	runQuiet(fmt.Sprintf("iptables -w 100 %s FORWARD -i %s -j ACCEPT", op, dev))
-	runQuiet(fmt.Sprintf("ip rule %s iif lo goto 6000 pref 5000", ipOp))
-	runQuiet(fmt.Sprintf("ip rule %s iif %s lookup main suppress_prefixlength 0 pref 5010", ipOp, dev))
-	runQuiet(fmt.Sprintf("ip rule %s iif %s goto 6000 pref 5020", ipOp, dev))
+	runCmdQuiet("iptables", "-w", "100", op, "FORWARD", "-i", dev, "-j", "ACCEPT")
+	runCmdQuiet("ip", "rule", ipOp, "iif", "lo", "goto", "6000", "pref", "5000")
+	runCmdQuiet("ip", "rule", ipOp, "iif", dev, "lookup", "main", "suppress_prefixlength", "0", "pref", "5010")
+	runCmdQuiet("ip", "rule", ipOp, "iif", dev, "goto", "6000", "pref", "5020")
 	if idx > 0 {
-		runQuiet(fmt.Sprintf("ip rule %s from 10.0.0.0/8 lookup %d pref 5030", ipOp, idx))
-		runQuiet(fmt.Sprintf("ip rule %s from 172.16.0.0/12 lookup %d pref 5040", ipOp, idx))
-		runQuiet(fmt.Sprintf("ip rule %s from 192.168.0.0/16 lookup %d pref 5050", ipOp, idx))
+		idxStr := strconv.Itoa(idx)
+		runCmdQuiet("ip", "rule", ipOp, "from", "10.0.0.0/8", "lookup", idxStr, "pref", "5030")
+		runCmdQuiet("ip", "rule", ipOp, "from", "172.16.0.0/12", "lookup", idxStr, "pref", "5040")
+		runCmdQuiet("ip", "rule", ipOp, "from", "192.168.0.0/16", "lookup", idxStr, "pref", "5050")
 	}
-	runQuiet(fmt.Sprintf("ip rule %s nop pref 6000", ipOp))
-	runQuiet(fmt.Sprintf("ip6tables -w 100 %s FORWARD -j REJECT --reject-with icmp6-no-route", op))
+	runCmdQuiet("ip", "rule", ipOp, "nop", "pref", "6000")
+	runCmdQuiet("ip6tables", "-w", "100", op, "FORWARD", "-j", "REJECT", "--reject-with", "icmp6-no-route")
 }
 
 func (k *KernelController) EnableTunAPCompat(dev string) {
-	runQuiet(fmt.Sprintf("ip rule add from all iif %s lookup main suppress_prefixlength 0 pref 8000", dev))
-	runQuiet("ip rule add lookup main pref 7000")
+	if !validIfaceName(dev) {
+		k.app.logWarn("跳过兼容模式规则：网卡名不合法")
+		return
+	}
+	runCmdQuiet("ip", "rule", "add", "from", "all", "iif", dev, "lookup", "main", "suppress_prefixlength", "0", "pref", "8000")
+	runCmdQuiet("ip", "rule", "add", "lookup", "main", "pref", "7000")
 	k.mu.Lock()
 	k.rt.APCompat = true
 	k.mu.Unlock()
@@ -699,8 +777,8 @@ func (k *KernelController) EnableTunAPCompat(dev string) {
 }
 
 func (k *KernelController) DisableTunAPCompat() {
-	runQuiet("ip rule del pref 8000")
-	runQuiet("ip rule del pref 7000")
+	runCmdQuiet("ip", "rule", "del", "pref", "8000")
+	runCmdQuiet("ip", "rule", "del", "pref", "7000")
 	k.mu.Lock()
 	k.rt.APCompat = false
 	k.mu.Unlock()
@@ -710,6 +788,10 @@ func (k *KernelController) DisableTunAPCompat() {
 func (k *KernelController) EnableTunAPMode(dev string, compat bool, delay bool) {
 	if delay {
 		time.Sleep(2 * time.Second)
+	}
+	if !validIfaceName(dev) {
+		k.app.logErr("APMode 启动失败：网卡名不合法：" + dev)
+		return
 	}
 	idx := lookupRTTable(dev)
 	ch := make(chan struct{})
@@ -833,64 +915,69 @@ func collectNonLoopbackCIDRs() ([]string, []string) {
 }
 
 func (k *KernelController) applyTProxyRules(ver int, bypass []string, port, mark int, apMode bool) {
-	ipt := "iptables -w 100"
-	ipCmd := "ip"
+	ipt := "iptables"
+	ipArgs := []string{}
 	if ver == 6 {
-		ipt = "ip6tables -w 100"
-		ipCmd = "ip -6"
+		ipt = "ip6tables"
+		ipArgs = []string{"-6"}
 	}
-	runQuiet(fmt.Sprintf("%s rule add fwmark %d table %d pref %d", ipCmd, tproxyTable, tproxyTable, tproxyTable))
-	runQuiet(fmt.Sprintf("%s route add local default dev lo table %d", ipCmd, tproxyTable))
-	runQuiet(fmt.Sprintf("%s -t mangle -N BOX_EXTERNAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -F BOX_EXTERNAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -A BOX_EXTERNAL -m mark --mark %d -j RETURN", ipt, mark))
+	tblStr := strconv.Itoa(tproxyTable)
+	portStr := strconv.Itoa(port)
+	markStr := strconv.Itoa(mark)
+
+	runCmdQuiet("ip", append(append([]string{}, ipArgs...), "rule", "add", "fwmark", tblStr, "table", tblStr, "pref", tblStr)...)
+	runCmdQuiet("ip", append(append([]string{}, ipArgs...), "route", "add", "local", "default", "dev", "lo", "table", tblStr)...)
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-N", "BOX_EXTERNAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-F", "BOX_EXTERNAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_EXTERNAL", "-m", "mark", "--mark", markStr, "-j", "RETURN")
 	for _, c := range bypass {
-		runQuiet(fmt.Sprintf("%s -t mangle -A BOX_EXTERNAL -d %s -p udp ! --dport 53 -j RETURN", ipt, c))
-		runQuiet(fmt.Sprintf("%s -t mangle -A BOX_EXTERNAL -d %s ! -p udp -j RETURN", ipt, c))
+		runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_EXTERNAL", "-d", c, "-p", "udp", "!", "--dport", "53", "-j", "RETURN")
+		runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_EXTERNAL", "-d", c, "!", "-p", "udp", "-j", "RETURN")
 	}
 	if apMode {
-		runQuiet(fmt.Sprintf("%s -t mangle -A BOX_EXTERNAL -p tcp -j TPROXY --on-port %d --tproxy-mark %d", ipt, port, tproxyTable))
-		runQuiet(fmt.Sprintf("%s -t mangle -A BOX_EXTERNAL -p udp -j TPROXY --on-port %d --tproxy-mark %d", ipt, port, tproxyTable))
+		runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_EXTERNAL", "-p", "tcp", "-j", "TPROXY", "--on-port", portStr, "--tproxy-mark", tblStr)
+		runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_EXTERNAL", "-p", "udp", "-j", "TPROXY", "--on-port", portStr, "--tproxy-mark", tblStr)
 	} else {
-		runQuiet(fmt.Sprintf("%s -t mangle -A BOX_EXTERNAL -p tcp -i lo -j TPROXY --on-port %d --tproxy-mark %d", ipt, port, tproxyTable))
-		runQuiet(fmt.Sprintf("%s -t mangle -A BOX_EXTERNAL -p udp -i lo -j TPROXY --on-port %d --tproxy-mark %d", ipt, port, tproxyTable))
+		runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_EXTERNAL", "-p", "tcp", "-i", "lo", "-j", "TPROXY", "--on-port", portStr, "--tproxy-mark", tblStr)
+		runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_EXTERNAL", "-p", "udp", "-i", "lo", "-j", "TPROXY", "--on-port", portStr, "--tproxy-mark", tblStr)
 	}
-	runQuiet(fmt.Sprintf("%s -t mangle -I PREROUTING -j BOX_EXTERNAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -N BOX_LOCAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -F BOX_LOCAL", ipt))
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-I", "PREROUTING", "-j", "BOX_EXTERNAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-N", "BOX_LOCAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-F", "BOX_LOCAL")
 	for _, c := range bypass {
-		runQuiet(fmt.Sprintf("%s -t mangle -A BOX_LOCAL -d %s -p udp ! --dport 53 -j RETURN", ipt, c))
-		runQuiet(fmt.Sprintf("%s -t mangle -A BOX_LOCAL -d %s ! -p udp -j RETURN", ipt, c))
+		runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_LOCAL", "-d", c, "-p", "udp", "!", "--dport", "53", "-j", "RETURN")
+		runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_LOCAL", "-d", c, "!", "-p", "udp", "-j", "RETURN")
 	}
-	runQuiet(fmt.Sprintf("%s -t mangle -I BOX_LOCAL -m mark --mark %d -j RETURN", ipt, mark))
-	runQuiet(fmt.Sprintf("%s -t mangle -A BOX_LOCAL -p tcp -j MARK --set-mark %d", ipt, tproxyTable))
-	runQuiet(fmt.Sprintf("%s -t mangle -A BOX_LOCAL -p udp -j MARK --set-mark %d", ipt, tproxyTable))
-	runQuiet(fmt.Sprintf("%s -t mangle -I OUTPUT -j BOX_LOCAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -N DIVERT", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -F DIVERT", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -A DIVERT -j MARK --set-mark %d", ipt, tproxyTable))
-	runQuiet(fmt.Sprintf("%s -t mangle -A DIVERT -j ACCEPT", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -I PREROUTING -p tcp -m socket -j DIVERT", ipt))
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-I", "BOX_LOCAL", "-m", "mark", "--mark", markStr, "-j", "RETURN")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_LOCAL", "-p", "tcp", "-j", "MARK", "--set-mark", tblStr)
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "BOX_LOCAL", "-p", "udp", "-j", "MARK", "--set-mark", tblStr)
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-I", "OUTPUT", "-j", "BOX_LOCAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-N", "DIVERT")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-F", "DIVERT")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "DIVERT", "-j", "MARK", "--set-mark", tblStr)
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-A", "DIVERT", "-j", "ACCEPT")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-I", "PREROUTING", "-p", "tcp", "-m", "socket", "-j", "DIVERT")
 }
 
 func (k *KernelController) cleanTProxyRules(ver int) {
-	ipt := "iptables -w 100"
-	ipCmd := "ip"
+	ipt := "iptables"
+	ipArgs := []string{}
 	if ver == 6 {
-		ipt = "ip6tables -w 100"
-		ipCmd = "ip -6"
+		ipt = "ip6tables"
+		ipArgs = []string{"-6"}
 	}
-	runQuiet(fmt.Sprintf("%s rule del fwmark %d table %d", ipCmd, tproxyTable, tproxyTable))
-	runQuiet(fmt.Sprintf("%s route flush table %d", ipCmd, tproxyTable))
-	runQuiet(fmt.Sprintf("%s -t mangle -D PREROUTING -j BOX_EXTERNAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -D PREROUTING -p tcp -m socket -j DIVERT", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -D OUTPUT -j BOX_LOCAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -F BOX_EXTERNAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -X BOX_EXTERNAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -F BOX_LOCAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -X BOX_LOCAL", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -F DIVERT", ipt))
-	runQuiet(fmt.Sprintf("%s -t mangle -X DIVERT", ipt))
+	tblStr := strconv.Itoa(tproxyTable)
+	runCmdQuiet("ip", append(append([]string{}, ipArgs...), "rule", "del", "fwmark", tblStr, "table", tblStr)...)
+	runCmdQuiet("ip", append(append([]string{}, ipArgs...), "route", "flush", "table", tblStr)...)
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-D", "PREROUTING", "-j", "BOX_EXTERNAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-D", "PREROUTING", "-p", "tcp", "-m", "socket", "-j", "DIVERT")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-D", "OUTPUT", "-j", "BOX_LOCAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-F", "BOX_EXTERNAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-X", "BOX_EXTERNAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-F", "BOX_LOCAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-X", "BOX_LOCAL")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-F", "DIVERT")
+	runCmdQuiet(ipt, "-w", "100", "-t", "mangle", "-X", "DIVERT")
 }
 
 func sameStringSet(a, b []string) bool {
@@ -994,6 +1081,9 @@ func (k *KernelController) stopTProxy() {
 }
 
 func (k *KernelController) ReloadTProxyAP(apMode bool) {
+	k.opMu.Lock()
+	defer k.opMu.Unlock()
+
 	k.mu.Lock()
 	on := k.tproxyOn
 	port := k.tproxyPort

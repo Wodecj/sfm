@@ -3,50 +3,40 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
-test('panel/index.html inline script parses cleanly and fixes refresh() + Blob storage', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'panel/index.html'), 'utf8');
-  const m = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
-  assert.ok(m, 'inline script block must exist');
-
-  // Verify JS syntax via vm.Script (throws SyntaxError if broken)
-  new vm.Script(m[1], { filename: 'panel/index.html' });
-
-  // Verify P0 fixes
-  assert.match(m[1], /function refresh\(\)\{if\(view\)stagePaint\(\);else if\(draft\)update\(\);else render\(saved\)\}/);
-  assert.match(m[1], /encodeCanvas/);
-  assert.match(m[1], /createImageBitmap/);
-  assert.match(m[1], /getBlobUrl/);
-  assert.match(m[1], /if\(!gesture\|\|!current\)/);
-  assert.doesNotMatch(html, /#app>:is\(\.outside,\.auth\)[^}]*backdrop-filter/, 'cards must stay crystal-clear without forced blur');
-
-  // Verify panel version meta matches version.json and displays module/panel/core versions
-  const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8'));
-  const pv = html.match(/<meta\s+name="sfm-panel-version"\s+content="([^"]+)">/);
-  assert.ok(pv, 'sfm-panel-version meta tag must exist');
-  assert.equal(pv[1], meta.version, 'sfm-panel-version must match version.json');
-  assert.match(m[1], /moduleVersion/);
-  assert.match(m[1], /coreVersion/);
-  assert.match(m[1], /panelVersion/);
-  assert.match(m[1], /fontSize/);
-  assert.match(m[1], /fontColor/);
-
-  // Verify standalone frontend personalize module also implements custom font size & color
-  const fePers = fs.readFileSync(path.join(ROOT, 'frontend/src/personalize.js'), 'utf8');
-  const feCss = fs.readFileSync(path.join(ROOT, 'frontend/src/personalize.css'), 'utf8');
-  assert.match(fePers, /fontSize/);
-  assert.match(fePers, /fontColor/);
-  assert.match(feCss, /--sfm-font-scale/);
-  assert.match(feCss, /--sfm-font-color/);
+test('frontend/src/personalize.{js,css} keep clear cards, versions bar, and font customization', () => {
+  const js = fs.readFileSync(path.join(ROOT, 'frontend/src/personalize.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'frontend/src/personalize.css'), 'utf8');
+  assert.doesNotMatch(css, /#app\s*>\s*:is\(\.outside,\s*\.auth\)[^}]*backdrop-filter/, 'cards must stay crystal-clear without forced blur');
+  for (const sym of ['moduleVersion', 'coreVersion', 'panelVersion', 'fontSize', 'fontColor', 'encodeCanvas', 'createImageBitmap', 'getBlobUrl']) {
+    assert.match(js, new RegExp(sym), `personalize.js must contain ${sym}`);
+  }
+  assert.match(css, /--sfm-font-scale/);
+  assert.match(css, /--sfm-font-color/);
 });
 
-test('panel/Initialization.js handles modern, unknown WebView, old, and IE UAs safely', () => {
-  const code = fs.readFileSync(path.join(ROOT, 'panel/Initialization.js'), 'utf8');
+test('frontend/src/components/CommonComponents/Textarea.vue removes v-html XSS and undefined handler', () => {
+  const vue = fs.readFileSync(path.join(ROOT, 'frontend/src/components/CommonComponents/Textarea.vue'), 'utf8');
+  assert.doesNotMatch(vue, /v-html/, 'Textarea.vue must not render raw HTML via v-html');
+  assert.doesNotMatch(vue, /addBlank/, 'Textarea.vue must not reference undefined addBlank handler');
+  assert.match(vue, /white-space:\s*pre-wrap/, 'mirror text must preserve newlines safely');
+});
+
+test('frontend/src/components/ClashWS.js drops closed connections, guards nulls, and cancels retries', () => {
+  const ws = fs.readFileSync(path.join(ROOT, 'frontend/src/components/ClashWS.js'), 'utf8');
+  assert.match(ws, /delete connectionsObj\[\s*id\s*\]/, 'must prune closed connections from connectionsObj');
+  assert.match(ws, /Array\.isArray\(\s*data\?\.connections\s*\)/, 'must guard null connections array');
+  assert.match(ws, /String\(\s*processPath\s*\|\|\s*''\s*\)/, 'must guard missing processPath');
+  assert.match(ws, /clearInterval\(\s*retryTimer\s*\)/, 'must cancel retry timer on stopWS');
+  assert.match(ws, /addEventListener\(\s*'error'/, 'must handle WebSocket error events');
+});
+
+test('frontend/public/Initialization.js handles modern, unknown WebView, old, and IE UAs safely', () => {
+  const code = fs.readFileSync(path.join(ROOT, 'frontend/public/Initialization.js'), 'utf8');
   assert.doesNotMatch(code, /MSInpoutMethodContext/, 'typo must be fixed');
 
   const runWith = ({ ua, ie = false, confirmVal = true, hasFetch = true }) => {
@@ -66,44 +56,8 @@ test('panel/Initialization.js handles modern, unknown WebView, old, and IE UAs s
     return { alerted, confirmed };
   };
 
-  // Modern Chrome passes silently
-  const modern = runWith({ ua: 'Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36' });
-  assert.equal(modern.confirmed, '');
-
-  // Unknown custom Android WebView UA with modern features must NOT crash (was TypeError before!)
-  const unknown = runWith({ ua: 'CustomAndroidWebView/1.0' });
-  assert.equal(unknown.confirmed, '');
-
-  // Old Chrome triggers confirm with fixed wording
-  const old = runWith({ ua: 'Mozilla/5.0 Chrome/90.0.0.0 Safari/537.36', confirmVal: true });
-  assert.match(old.confirmed, /请升级您的浏览器/);
-
-  // IE throws
+  assert.equal(runWith({ ua: 'Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36' }).confirmed, '');
+  assert.equal(runWith({ ua: 'CustomAndroidWebView/1.0' }).confirmed, '');
+  assert.match(runWith({ ua: 'Mozilla/5.0 Chrome/90.0.0.0 Safari/537.36', confirmVal: true }).confirmed, /请升级您的浏览器/);
   assert.throws(() => runWith({ ua: 'Trident/7.0', ie: true }), /IE/);
-});
-
-test('generated single-step panel upgrade script embeds valid gzipped assets and recognizes all historical versions', () => {
-  const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8'));
-  const shPath = path.join(ROOT, 'dist', `SFM-${meta.version}.sh`);
-  if (!fs.existsSync(shPath)) return;
-
-  const sh = fs.readFileSync(shPath, 'utf8');
-  assert.doesNotMatch(sh, /\r\n/, 'generated .sh must use LF');
-
-  // Must recognize every historical hash
-  for (const h of meta.knownPanelHashes) {
-    assert.ok(sh.includes(h.sha256), `Missing known panel hash ${h.id}`);
-  }
-
-  // Extract and decompress embedded index.html.gz payload
-  const m1 = sh.match(/SFM_PAGE_END'\n([\s\S]*?)\nSFM_PAGE_END/);
-  assert.ok(m1, 'embedded index.html.gz payload missing');
-  const html = zlib.gunzipSync(Buffer.from(m1[1].replace(/\s+/g, ''), 'base64')).toString('utf8');
-  assert.equal(html, fs.readFileSync(path.join(ROOT, 'panel/index.html'), 'utf8'));
-
-  // Extract and decompress embedded Initialization.js.gz payload
-  const m2 = sh.match(/SFM_INIT_END'\n([\s\S]*?)\nSFM_INIT_END/);
-  assert.ok(m2, 'embedded Initialization.js.gz payload missing');
-  const initJs = zlib.gunzipSync(Buffer.from(m2[1].replace(/\s+/g, ''), 'base64')).toString('utf8');
-  assert.equal(initJs, fs.readFileSync(path.join(ROOT, 'panel/Initialization.js'), 'utf8'));
 });

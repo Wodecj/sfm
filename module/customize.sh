@@ -300,6 +300,10 @@ if [ -d "${DATADIR}" ]; then
   if [ -d "${BACKUP_DIR}/src/maho-bg" ]; then
     cp -rf "${BACKUP_DIR}/src/maho-bg" "${DATADIR}/src/"
   fi
+  # Keep only the 2 most recent backups to prevent unbounded /data/adb/sfm.old growth
+  ls -1d "${DATADIR}.old"/* 2>/dev/null | sort -r | tail -n +3 | while IFS= read -r old_bak; do
+    [ -n "$old_bak" ] && rm -rf "$old_bak"
+  done
 else
   ui_print "- 未检测到数据目录，开始全量安装"
   mkdir -p "${DATADIR}"

@@ -602,3 +602,87 @@ func TestVersionDetectionModulePanelCore(t *testing.T) {
 		t.Fatalf("unexpected daemonVersion: %+v", info)
 	}
 }
+
+func TestValidIfaceNameRejectsInjection(t *testing.T) {
+	for _, good := range []string{"tun0", "tun1", "wlan0", "eth0.10", "wg-home"} {
+		if !validIfaceName(good) {
+			t.Fatalf("expected valid iface name %q", good)
+		}
+	}
+	for _, bad := range []string{"", "tun0;id", "tun0 && rm", "tun0$(id)", "../eth0", "a b", "abcdefghijklmnop"} {
+		if validIfaceName(bad) {
+			t.Fatalf("expected invalid iface name %q to be rejected", bad)
+		}
+	}
+}
+
+func TestUpdateProviderSkipsDeletedOrChangedProvider(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "src", "log"), 0o755)
+	_ = os.MkdirAll(filepath.Join(dir, "ProxyProviders"), 0o755)
+	rawBase, _ := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "baseConfig.yaml"))
+	_ = os.WriteFile(filepath.Join(dir, "src", "baseConfig.yaml"), rawBase, 0o644)
+
+	fetched := make(chan struct{})
+	proceed := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(fetched)
+		<-proceed
+		_, _ = w.Write([]byte("ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:8388#TestNode"))
+	}))
+	defer srv.Close()
+
+	app := NewApp(dir)
+	_ = app.LoadBaseConfig()
+	prov := map[string]any{"name": "ghost", "type": "remote", "subLink": srv.URL}
+	app.baseCfg["outbound_providers"] = []any{prov}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- app.UpdateProvider(prov)
+	}()
+
+	<-fetched
+	// Delete provider while HTTP fetch is in flight
+	app.mu.Lock()
+	app.baseCfg["outbound_providers"] = []any{}
+	app.mu.Unlock()
+	close(proceed)
+
+	if err := <-errCh; err == nil {
+		t.Fatalf("expected error when provider is deleted during fetch")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ProxyProviders", "ghost.json")); !os.IsNotExist(err) {
+		t.Fatalf("deleted provider cache file must not be recreated")
+	}
+}
+
+func TestSaveConfigFailureReturns500(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "src", "log"), 0o755)
+	rawBase, _ := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "baseConfig.yaml"))
+	basePath := filepath.Join(dir, "src", "baseConfig.yaml")
+	_ = os.WriteFile(basePath, rawBase, 0o644)
+
+	app := NewApp(dir)
+	_ = app.LoadConfig()
+	_ = app.LoadBaseConfig()
+	// Create a directory at baseConfig.yaml.new so writeFileAtomic rename fails deterministically
+	_ = os.MkdirAll(basePath+".new", 0o755)
+	_ = os.WriteFile(filepath.Join(basePath+".new", "lock"), []byte("x"), 0o644)
+
+	srv := httptest.NewServer(app.Handler())
+	defer srv.Close()
+
+	req, _ := http.NewRequest("PUT", srv.URL+"/api/box/log", strings.NewReader(`{"level":"warn","disabled":false}`))
+	req.Header.Set("authorization", "node")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("PUT /api/box/log failed: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when baseConfig.yaml save fails, got %d", res.StatusCode)
+	}
+}

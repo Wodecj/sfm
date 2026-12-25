@@ -58,13 +58,8 @@ jobs:
           npm --prefix frontend ci
           npm --prefix frontend run build
 
-      - name: Build module ZIP and single-step panel script
+      - name: Build module ZIP
         run: npm run build
-
-      - name: Validate generated panel script syntax
-        run: |
-          VERSION=$(node -p "require('./version.json').version")
-          sh -n "dist/SFM-${VERSION}.sh"
 
       - name: Run full automated test suite
         run: npm test

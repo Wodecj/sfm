@@ -1,5 +1,22 @@
 # 更新日志（Changelog）
 
+## [v20261225] - 稳定性与安全加固（修复 #1～#8）及大幅精简遗留冗余代码
+
+- **核心生命周期与网络安全加固（[kernel.go](daemon/kernel.go)）**：
+  - 消除核心启停/重启/守护竞态：增加 `opMu` 串行化启停与 `ReloadTProxyAP`，`stopInner()` 等待 `exitDone` 确保旧进程退出回调清理完毕再启动新核心；保存 `guardTimer` 并在手动停止/重启时立即取消，避免 2 秒内快速重启误触发守护。
+  - 移除 `sh -c` 拼接执行 `iptables`/`ip6tables`/`ip`：改为直接传参执行 `exec.Command` 并校验合法网卡名（`validIfaceName`），杜绝 root 命令注入风险并减少子进程 shell 开销。
+- **配置保存错误处理与订阅拉取竞态修复（[api_box.go](daemon/api_box.go)、[api_maho.go](daemon/api_maho.go)、[api_subs.go](daemon/api_subs.go)、[parsers.go](daemon/parsers.go)）**：
+  - 补齐全部 26+ 处 `SaveConfigLocked()` / `SaveBaseConfigLocked()` 错误检查，磁盘满或权限异常时明确记录日志并返回 `500`，不再静默吞错丢失配置（`PATCH /api/maho` 失败时同步回滚内存状态）。
+  - `UpdateProvider` 先在加锁状态下拷贝订阅字段快照再拉取，写回缓存文件与元数据前再次校验订阅仍存在且链接未变，避免数据竞争及删改后复活僵尸缓存文件。
+- **前端实时连接与 XSS 修复（[ClashWS.js](frontend/src/components/ClashWS.js)、[Textarea.vue](frontend/src/components/CommonComponents/Textarea.vue)）**：
+  - `ClashWS.js` 实时清理已关闭连接条目（解决长时间打开内存与流量计算持续膨胀），兼容 `connections: null` 与缺失 `processPath`，并在 `stopWS()` / `error` / `close` 时正确清理重试定时器与连接状态。
+  - `Textarea.vue` 移除 `v-html` 未转义渲染与未定义的 `@keydown.enter="addBlank"`，改为纯文本 `pre-wrap` 安全撑高。
+- **自动清理旧版备份（[customize.sh](module/customize.sh)）**：
+  - 增量升级时自动清理 `/data/adb/sfm.old/` 旧备份，仅保留最近 **2 份**，防止长期升级占用手机存储空间。
+- **大幅精简遗留冗余代码（约 -1,900 行）**：
+  - 彻底移除已退役的 Termux Node.js 后端补丁目录 `backend/` 及其测试（`tests/backend.test.mjs`、`tests/singbox114.test.mjs`），仅保留纯 Go 守护进程与真实 `sing-box 1.14` 校验。
+  - 移除与 `frontend/` 重复且不兼容 `v20261224+` 产物的旧版单步脚本流水线（`panel/`、`scripts/generate-panel-script.mjs` 与 `SFM-*.sh` 构建目标），全仓统一以独立可编译 Vue 3 `frontend/` 为唯一前端源码，升级统一走 Magisk 在线更新 / `SFM-*.zip`。
+
 ## [v20261224.1] - 新增自定义字体大小与字体颜色（支持实时预览与跨端同步）
 
 - **外观弹窗新增「文字样式」设置（[personalize.js](frontend/src/personalize.js) / [personalize.css](frontend/src/personalize.css)）**：

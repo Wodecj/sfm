@@ -16,7 +16,6 @@ test('version.json has valid release metadata', () => {
   assert.ok(Number.isInteger(meta.versionCode) && meta.versionCode >= 9);
   assert.equal(meta.moduleId, 'SingBox_For_Magisk');
   assert.equal(meta.basePackage.sha256.length, 64);
-  assert.ok(Array.isArray(meta.knownPanelHashes) && meta.knownPanelHashes.length >= 3);
 
   // update.json and CHANGELOG.md must stay in sync with version.json
   const upd = JSON.parse(fs.readFileSync(path.join(ROOT, 'update.json'), 'utf8'));
@@ -29,19 +28,10 @@ test('version.json has valid release metadata', () => {
   const sec = extractChangelogSection(changelog, meta.version);
   assert.ok(sec.body.length > 20, 'current version changelog section must be populated');
 
-  // README.md download links and single-step commands must stay in sync with version.json
+  // README.md download links must stay in sync with version.json
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.ok(readme.includes(`SFM-${meta.version}.zip`), 'README.md must link current ZIP');
   assert.ok(readme.includes(`SFM-${meta.version}.apk`), 'README.md must link current APK');
-  assert.ok(readme.includes(`SFM-${meta.version}.sh`), 'README.md must link current single-step .sh');
-  assert.ok(
-    readme.includes(`sh /sdcard/Download/SFM-${meta.version}.sh check`),
-    'README.md single-step shell commands must match current version'
-  );
-  assert.ok(
-    readme.includes(`sh /sdcard/Download/SFM-${meta.version}.sh restore`),
-    'README.md restore shell command must match current version'
-  );
 });
 
 test('customize.sh is de-Termuxified, fixes P0 bugs, and drops 7777 permissions', () => {
@@ -61,6 +51,7 @@ test('customize.sh is de-Termuxified, fixes P0 bugs, and drops 7777 permissions'
   assert.match(sh, /set_perm "\$\{DATADIR\}\/sfm-daemon" 0 0 0755/, 'sfm-daemon should be 0755');
   assert.match(sh, /set_perm "\$\{DATADIR\}\/src\/config\.yaml" 0 0 0600/, 'config.yaml should be 0600');
   assert.match(sh, /grep -Eq "\^\$1\[\[:space:\]\]"/, 'must match exact Android package name');
+  assert.match(sh, /tail -n \+3/, 'customize.sh must prune old sfm.old backups');
 });
 
 test('service.sh is de-Termuxified, ensures LOGDIR, and launches sfm-daemon', () => {

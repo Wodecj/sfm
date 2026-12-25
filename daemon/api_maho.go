@@ -195,7 +195,12 @@ func (a *App) handleMaho(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		a.cfg = next
-		_ = a.SaveConfigLocked()
+		if err := a.SaveConfigLocked(); err != nil {
+			a.cfg = oldCfg
+			a.mu.Unlock()
+			a.handleSaveError(w, "保存模块配置失败", err)
+			return
+		}
 		a.mu.Unlock()
 
 		if next.AutoDownSub != oldCfg.AutoDownSub {
@@ -271,8 +276,12 @@ func (a *App) handleMahoListMode(w http.ResponseWriter, r *http.Request) {
 		a.baseCfg["packages_list"] = pl
 	}
 	pl["mode"] = body.Mode
-	_ = a.SaveBaseConfigLocked()
+	err := a.SaveBaseConfigLocked()
 	a.mu.Unlock()
+	if err != nil {
+		a.handleSaveError(w, "保存分应用代理模式失败", err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -304,8 +313,12 @@ func (a *App) handleMahoListItems(w http.ResponseWriter, r *http.Request) {
 		a.baseCfg["packages_list"] = pl
 	}
 	pl[body.Mode] = filtered
-	_ = a.SaveBaseConfigLocked()
+	err := a.SaveBaseConfigLocked()
 	a.mu.Unlock()
+	if err != nil {
+		a.handleSaveError(w, "保存分应用代理列表失败", err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

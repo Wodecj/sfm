@@ -1,30 +1,23 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { computed } from 'vue'
 const props = defineProps([ 'name', 'label', 'placeholder', 'opt', 'modelValue', 'button', 'action' ])
+const emits = defineEmits(['update:modelValue'])
 const data = computed({
   get: () => props.modelValue,
   set: val => { emits( 'update:modelValue', val ) }
 })
-const parsedText = ref( '' )
-watch(
-  () => props.modelValue,
-  () => {
-    if ( props.modelValue.endsWith( '\n' ) ) {
-      parsedText.value = props.modelValue.split( '\n' ).join( '<br>' ) + 'abc'
-    } else {
-      parsedText.value = props.modelValue.split( '\n' ).join( '<br>' )
-    }
-  }
-)
-const emits = defineEmits(['update:modelValue'])
+const mirrorText = computed(() => {
+  const s = String( props.modelValue ?? '' )
+  return s.endsWith( '\n' ) ? s + ' ' : s
+})
 </script>
 
 <template>
 <div class="item">
   <label :for="name">备注：</label>
   <div class="textarea-outside">
-    <div class="text" v-html="parsedText"></div>
-    <textarea :name="name" :id="name" v-model="data" @keydown.enter="addBlank"></textarea>
+    <div class="text" aria-hidden="true">{{ mirrorText }}</div>
+    <textarea :name="name" :id="name" v-model="data"></textarea>
   </div>
   <button v-if="button" @click="action">{{ button }}</button>
 </div>
@@ -58,6 +51,8 @@ const emits = defineEmits(['update:modelValue'])
       min-height: 1.5em;
       color: transparent;
       padding: 0.1em;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
     textarea {
       position: absolute;

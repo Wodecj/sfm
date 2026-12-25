@@ -125,8 +125,12 @@ func (a *App) handleSubsList(w http.ResponseWriter, r *http.Request) {
 			reordered = append(reordered, m)
 		}
 		a.baseCfg["outbound_providers"] = reordered
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存出站提供者顺序失败", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 
 	default:
@@ -192,9 +196,13 @@ func (a *App) handleSubsPut(w http.ResponseWriter, r *http.Request) {
 			shouldFetch = true
 			fetchProv = body.Provider
 		}
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		newIdx := len(list) - 1
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "添加出站提供者后保存配置失败", err)
+			return
+		}
 
 		if shouldFetch {
 			go func(p map[string]any) {
@@ -202,7 +210,9 @@ func (a *App) handleSubsPut(w http.ResponseWriter, r *http.Request) {
 					a.logErr(err.Error())
 				} else {
 					a.mu.Lock()
-					_ = a.SaveBaseConfigLocked()
+					if err := a.SaveBaseConfigLocked(); err != nil {
+						a.logErr("保存订阅元数据失败：" + err.Error())
+					}
 					a.mu.Unlock()
 				}
 			}(fetchProv)
@@ -261,8 +271,12 @@ func (a *App) handleSubsPut(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = os.Rename(filepath.Join(a.pathProxyProviders(), oldName+".json"), filepath.Join(a.pathProxyProviders(), name+".json"))
 		}
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "编辑出站提供者后保存配置失败", err)
+			return
+		}
 
 		if shouldFetch {
 			go func(p map[string]any) {
@@ -270,7 +284,9 @@ func (a *App) handleSubsPut(w http.ResponseWriter, r *http.Request) {
 					a.logErr(err.Error())
 				} else {
 					a.mu.Lock()
-					_ = a.SaveBaseConfigLocked()
+					if err := a.SaveBaseConfigLocked(); err != nil {
+						a.logErr("保存订阅元数据失败：" + err.Error())
+					}
 					a.mu.Unlock()
 				}
 			}(fetchProv)
@@ -312,8 +328,12 @@ func (a *App) handleSubsDelete(w http.ResponseWriter, r *http.Request, idStr str
 			}
 		}
 	}
-	_ = a.SaveBaseConfigLocked()
+	err := a.SaveBaseConfigLocked()
 	a.mu.Unlock()
+	if err != nil {
+		a.handleSaveError(w, "删除出站提供者后保存配置失败", err)
+		return
+	}
 
 	// Clean up orphaned cached provider files
 	_ = os.Remove(filepath.Join(a.pathProxyProviders(), remName+".json"))
@@ -411,8 +431,12 @@ func (a *App) handleSubsInfos(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.mu.Lock()
-		_ = a.SaveBaseConfigLocked()
+		err := a.SaveBaseConfigLocked()
 		a.mu.Unlock()
+		if err != nil {
+			a.handleSaveError(w, "保存订阅元数据失败", err)
+			return
+		}
 		writeText(w, http.StatusOK, "好了 喵")
 
 	default:
