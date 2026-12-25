@@ -165,9 +165,10 @@ const formatDelay = (delay, isTesting = false) => {
 const delayClass = (delay, isTesting = false) => {
   if (isTesting) return 'd-testing'
   if (delay === -1) return 'd-timeout'
-  if (delay > 0 && delay <= 150) return 'd-fast'
-  if (delay > 150 && delay <= 300) return 'd-mid'
-  if (delay > 300) return 'd-slow'
+  if (delay > 0 && delay <= 100) return 'd-fast'
+  if (delay > 100 && delay <= 200) return 'd-mid'
+  if (delay > 200 && delay <= 500) return 'd-slow'
+  if (delay > 500) return 'd-high'
   return 'd-none'
 }
 
@@ -826,10 +827,11 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   word-break: keep-all;
 
-  &.d-fast { color: var(--n-g, #48a825); }
-  &.d-mid { color: var(--n-y, #c9a227); }
+  &.d-fast { color: var(--n-g, #67c23a); }
+  &.d-mid { color: var(--n-y, #d4b75c); }
   &.d-slow { color: var(--n-o, #e67f3c); }
-  &.d-timeout, &.d-none { color: var(--n-r, #888); }
+  &.d-high { color: var(--n-red, #f56c6c); }
+  &.d-timeout, &.d-none { color: var(--n-r, #888888); }
   &.d-testing { color: var(--focus-color); }
 }
 
@@ -1189,11 +1191,12 @@ html.sfm-themed .qn-sheet {
   white-space: nowrap;
 }
 
-.qn-sheet .qn-delay.d-fast { color: var(--n-g, #48a825); }
-.qn-sheet .qn-delay.d-mid { color: var(--n-y, #c9a227); }
+.qn-sheet .qn-delay.d-fast { color: var(--n-g, #67c23a); }
+.qn-sheet .qn-delay.d-mid { color: var(--n-y, #d4b75c); }
 .qn-sheet .qn-delay.d-slow { color: var(--n-o, #e67f3c); }
+.qn-sheet .qn-delay.d-high { color: var(--n-red, #f56c6c); }
 .qn-sheet .qn-delay.d-timeout,
-.qn-sheet .qn-delay.d-none { color: var(--n-r, #888); }
+.qn-sheet .qn-delay.d-none { color: var(--n-r, #888888); }
 .qn-sheet .qn-delay.d-testing { color: var(--focus-color); }
 
 .qn-check {

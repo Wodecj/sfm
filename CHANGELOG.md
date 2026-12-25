@@ -1,5 +1,12 @@
 # 更新日志（Changelog）
 
+## [v20261225.5] - 统一首页快捷节点与出站设置的延迟分级与配色风格
+
+- **统一全局延迟区间与配色（[style.css](frontend/src/style.css)、[QuickNodeSelector.vue](frontend/src/components/Index/QuickNodeSelector.vue)、[ProxyItem.vue](frontend/src/components/ClashApiPart/PickupProxies/ProxyItem.vue)、[ProxySquare.vue](frontend/src/components/ClashApiPart/PickupProxies/ProxySquare.vue)）**：
+  - 沿用原版配色变量（`--n-g: #67c23a`、`--n-y: #d4b75c`、`--n-o: #e67f3c`、`--n-r: #888888`），新增同色系 `--n-red: #f56c6c`。
+  - 统一所有位置的延迟分级：`0～100ms` 绿、`101～200ms` 黄、`201～500ms` 橙、`> 500ms` 红、未测速或超时灰，彻底消除首页快捷节点与「出站设置」颜色不一致的问题。
+- **补充回归测试（[panel.test.mjs](tests/panel.test.mjs)）**。
+
 ## [v20261225.4] - 首页新增轻量级「快捷节点」区域与底部节点选择面板
 
 - **首页快捷切换卡片（[QuickNodeSelector.vue](frontend/src/components/Index/QuickNodeSelector.vue)、[SingBoxPart.vue](frontend/src/components/Index/SingBoxPart.vue)）**：

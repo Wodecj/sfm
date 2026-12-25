@@ -102,3 +102,25 @@ test('QuickNodeSelector supports search, recent, sorting, speedtest, auto-close,
   assert.match(common, /recordQuickRecent/, 'CommonFunction.js must sync recent nodes on switch');
   assert.match(common, /\/proxies\/\$\{encodeURIComponent\(\s*group\s*\)\}/, 'CommonFunction.js must encodeURIComponent group name');
 });
+
+test('latency color thresholds and palette are unified across home quick nodes and outbound list', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'frontend/src/style.css'), 'utf8');
+  assert.match(css, /--n-g:\s*#67c23a/);
+  assert.match(css, /--n-y:\s*#d4b75c/);
+  assert.match(css, /--n-o:\s*#e67f3c/);
+  assert.match(css, /--n-red:\s*#f56c6c/);
+  assert.match(css, /--n-r:\s*#888888/);
+
+  for (const rel of [
+    'frontend/src/components/ClashApiPart/PickupProxies/ProxyItem.vue',
+    'frontend/src/components/ClashApiPart/PickupProxies/ProxySquare.vue',
+    'frontend/src/components/Index/QuickNodeSelector.vue',
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.match(src, /<= 100/, `${rel} must use 0-100ms green threshold`);
+    assert.match(src, /<= 200/, `${rel} must use 101-200ms yellow threshold`);
+    assert.match(src, /<= 500/, `${rel} must use 201-500ms orange threshold`);
+    assert.match(src, /> 500/, `${rel} must use >500ms red threshold`);
+    assert.match(src, /--n-red/, `${rel} must reference --n-red variable`);
+  }
+});

@@ -35,12 +35,12 @@ const delayText = computed( () => {
 
 const delayColor = computed(() => {
   const result = { 'proxy-delay': true }
-  if ( delay.value > -1 ) {
-    result.o = true
-    if ( delay.value < ( ( 1 << 9 ) + ( 1 << 6 ) + ( 1 << 4 ) + ( 1 << 3 ) ) ) result.y = true
-    if ( delay.value < ( ( 1 << 8 ) + ( 1 << 5 ) + ( 1 << 3 ) + ( 1 << 2 ) ) ) result.g = true
-    if ( delay.value === 0 ) result.t = true
-  }
+  const d = delay.value
+  if ( d === 0 ) result.t = true
+  else if ( d > 0 && d <= 100 ) result.g = true
+  else if ( d > 100 && d <= 200 ) result.y = true
+  else if ( d > 200 && d <= 500 ) result.o = true
+  else if ( d > 500 ) result.red = true
   return result
 })
 
@@ -130,6 +130,9 @@ const delayColor = computed(() => {
       }
       &.proxy-delay {
         color: var( --n-r );
+        &.red {
+          color: var( --n-red );
+        }
         &.o {
           color: var( --n-o );
         }

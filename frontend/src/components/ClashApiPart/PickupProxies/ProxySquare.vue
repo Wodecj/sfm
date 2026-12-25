@@ -7,15 +7,14 @@ const props = defineProps({
   selected: Boolean
 })
 
-const delayColor = computed(() => { 
+const delayColor = computed(() => {
   const result = { node: true }
-  let { delay } = proxiesObject[ props.name ]
-  if ( delay > -1 ) {
-    if ( delay === 0 ) result.t = true
-    result.o = true
-    if ( delay < ( ( 1 << 9 ) + ( 1 << 6 ) + ( 1 << 4 ) + ( 1 << 3 ) ) ) result.y = true
-    if ( delay < ( ( 1 << 8 ) + ( 1 << 5 ) + ( 1 << 3 ) + ( 1 << 2 ) ) ) result.g = true
-  }
+  const { delay } = proxiesObject[ props.name ]
+  if ( delay === 0 ) result.t = true
+  else if ( delay > 0 && delay <= 100 ) result.g = true
+  else if ( delay > 100 && delay <= 200 ) result.y = true
+  else if ( delay > 200 && delay <= 500 ) result.o = true
+  else if ( delay > 500 ) result.red = true
   return result
 })
 </script>
@@ -43,6 +42,9 @@ const delayColor = computed(() => {
     border-width: 0;
     border-style: solid;
     border-color: var( --main-color );
+    &.red {
+      background-color: var( --n-red );
+    }
     &.o {
       background-color: var( --n-o );
     }
