@@ -427,6 +427,7 @@ func (a *App) handleSubsInfos(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := a.UpdateProvider(target); err != nil {
+			a.logErr(fmt.Sprintf("更新订阅 %s 失败：%v", body.Name, err))
 			writeText(w, http.StatusInternalServerError, "拉取失败，原因是："+err.Error()+" 喵")
 			return
 		}

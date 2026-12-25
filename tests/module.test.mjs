@@ -63,6 +63,7 @@ test('customize.sh is de-Termuxified, fixes P0 bugs, and drops 7777 permissions'
   assert.match(sh, /upgrade-failed\.log/, 'customize.sh must preserve failed upgrade run.log');
   assert.match(sh, /cp -pf "\$\{DATADIR\}\/singBox" "\$\{STAGE_DIR\}\/singBox"/, 'must preserve existing singBox binary');
   assert.doesNotMatch(sh, /\[ "\$base_item" = "singBox" \] && continue/, 'backup must include singBox binary');
+  assert.match(sh, /if ! unzip -o/, 'customize.sh must abort cleanly on truncated/corrupt zip');
 });
 
 test('service.sh is de-Termuxified, ensures LOGDIR, and launches sfm-daemon', () => {

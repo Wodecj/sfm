@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -828,6 +829,24 @@ func TestCompileIPv6DisabledPreventsUnreachableDomesticIPv6(t *testing.T) {
 	resV6 := compiledV6["route"].(map[string]any)["default_domain_resolver"].(map[string]any)
 	if resV6["strategy"] != "prefer_ipv4" {
 		t.Fatalf("expected prefer_ipv4 default_domain_resolver when IPv6=true, got %+v", resV6)
+	}
+}
+
+func TestAndroidFallbackDNSAndIPv4Ordering(t *testing.T) {
+	sorted := sortIPv4First([]string{"2400:3200::1", "223.5.5.5", "2001:4860::8888", "119.29.29.29"})
+	if sorted[0] != "223.5.5.5" || sorted[1] != "119.29.29.29" {
+		t.Fatalf("expected IPv4 addresses first, got %v", sorted)
+	}
+	ips, err := lookupHostWithFallback(context.Background(), "127.0.0.1", nil)
+	if err != nil || len(ips) != 1 || ips[0] != "127.0.0.1" {
+		t.Fatalf("expected IP literal passthrough, got %v err=%v", ips, err)
+	}
+	tr := newOutboundTransport(nil)
+	if tr.TLSClientConfig == nil || tr.TLSClientConfig.RootCAs == nil {
+		t.Fatalf("expected outbound transport to configure RootCAs")
+	}
+	if tr.DialContext == nil {
+		t.Fatalf("expected outbound transport to configure custom DialContext")
 	}
 }
 

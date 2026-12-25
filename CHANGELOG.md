@@ -1,5 +1,15 @@
 # 更新日志（Changelog）
 
+## [v20261225.7] - 修复 Android 下纯 Go 守护进程无法解析域名（`[::1]:53`）导致订阅拉取失败
+
+- **新增 Android DNS 回退解析与系统 CA 证书加载（[android_net.go](daemon/android_net.go)、[main.go](daemon/main.go)、[parsers.go](daemon/parsers.go)）**：
+  - 根因：Android 无 `/etc/resolv.conf`，`CGO_ENABLED=0` 静态编译的 `sfm-daemon` 默认回退到 `[::1]:53` 解析域名，导致核心开启或关闭时拉取订阅均报错 `connection refused`。
+  - 修复：当缺少 `/etc/resolv.conf` 时自动配置多组可靠公网 DNS 顺序回退解析（`223.5.5.5` / `119.29.29.29` / `114.114.114.114` / `1.1.1.1` / `8.8.8.8`，IPv4 优先）；显式加载 `/apex/com.android.conscrypt/cacerts` 与 `/system/etc/security/cacerts` 根证书；直连失败且核心运行时自动回退经本机 `mixed`/`http` 入站代理重试一次。
+- **完善报错提示与解压完整性校验（[api_subs.go](daemon/api_subs.go)、[SubsPart.vue](frontend/src/components/Index/SubsPart.vue)、[customize.sh](module/customize.sh)）**：
+  - 单个订阅拉取失败时同步写入日志并弹窗提示具体原因。
+  - `customize.sh` 检查 `unzip` 返回码，安装包下载截断时直接给出清晰中文提示。
+- **补充测试（[daemon_test.go](daemon/daemon_test.go)、[module.test.mjs](tests/module.test.mjs)）**。
+
 ## [v20261225.6] - 修复无 IPv6 路由网络下开启核心后国内直连报错（network is unreachable）
 
 - **自动适配 IPv4-only 网络并让 TUN 模式真正遵循 `ipv6` 开关（[compiler.go](daemon/compiler.go)、[kernel.go](daemon/kernel.go)）**：

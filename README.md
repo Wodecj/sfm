@@ -2,7 +2,7 @@
 
 SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261225.6（修复无 IPv6 网络下国内直连不可达 + 统一延迟颜色 + 首页快捷节点）](https://github.com/Wodecj/sfm/releases/tag/v20261225.6)**
+当前最新版本：**[v20261225.7（修复 Android 订阅拉取 `[::1]:53` + 修复无 IPv6 国内不可达 + 统一延迟颜色）](https://github.com/Wodecj/sfm/releases/tag/v20261225.7)**
 
 完整版本变动见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -40,8 +40,8 @@ SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置�
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261225.6.zip](https://github.com/Wodecj/sfm/releases/download/v20261225.6/SFM-20261225.6.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
-| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261225.6.apk](https://github.com/Wodecj/sfm/releases/download/v20261225.6/SFM-20261225.6.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261225.7.zip](https://github.com/Wodecj/sfm/releases/download/v20261225.7/SFM-20261225.7.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
+| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261225.7.apk](https://github.com/Wodecj/sfm/releases/download/v20261225.7/SFM-20261225.7.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
 | 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
 > 自 `v20261225` 起，已移除与新版独立 Vue 3 前端不兼容的旧版单步 `.sh` 面板脚本，请直接使用 Magisk / KSU / APatch 在线「更新」或覆盖刷入 `SFM-*.zip`（自动保留全部配置、订阅和背景，并自动清理旧备份，仅保留最近 2 份）。
@@ -84,6 +84,7 @@ npm test
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261225.7 修复 Android 下纯 Go 守护进程无法解析域名（`[::1]:53`）导致订阅拉取失败](https://github.com/Wodecj/sfm/releases/tag/v20261225.7)
 - [v20261225.6 修复无 IPv6 路由网络下开启核心后国内直连报错（network is unreachable）](https://github.com/Wodecj/sfm/releases/tag/v20261225.6)
 - [v20261225.5 统一首页快捷节点与出站设置的延迟分级与配色风格](https://github.com/Wodecj/sfm/releases/tag/v20261225.5)
 - [v20261225.4 首页新增轻量级「快捷节点」区域与底部节点选择面板](https://github.com/Wodecj/sfm/releases/tag/v20261225.4)

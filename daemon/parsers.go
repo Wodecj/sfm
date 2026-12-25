@@ -775,27 +775,46 @@ func (a *App) UpdateProvider(prov map[string]any) error {
 		if timeoutSec <= 0 {
 			timeoutSec = 30
 		}
-		client := &http.Client{Timeout: time.Duration(timeoutSec) * time.Second}
-		req, err := http.NewRequest("GET", link, nil)
-		if err != nil {
-			return err
+		fetchOnce := func(proxyURL *url.URL) (string, string, string, error) {
+			client := &http.Client{
+				Timeout:   time.Duration(timeoutSec) * time.Second,
+				Transport: newOutboundTransport(proxyURL),
+			}
+			req, err := http.NewRequest("GET", link, nil)
+			if err != nil {
+				return "", "", "", err
+			}
+			req.Header.Set("User-Agent", ua)
+			resp, err := client.Do(req)
+			if err != nil {
+				return "", "", "", err
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				return "", "", "", fmt.Errorf("订阅返回状态码 %d", resp.StatusCode)
+			}
+			b, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024))
+			if err != nil {
+				return "", "", "", err
+			}
+			return string(b), resp.Header.Get("subscription-userinfo"), resp.Header.Get("profile-web-page-url"), nil
 		}
-		req.Header.Set("User-Agent", ua)
-		resp, err := client.Do(req)
+
+		var err error
+		rawContent, subUserInfoHdr, pageURLHdr, err = fetchOnce(nil)
+		if err != nil {
+			// If direct fetch fails while core is running, retry via local mixed/http inbound
+			if proxyURL := a.findLocalMixedProxyURL(); proxyURL != nil {
+				if rc, ui, pg, pErr := fetchOnce(proxyURL); pErr == nil {
+					rawContent, subUserInfoHdr, pageURLHdr, err = rc, ui, pg, nil
+				} else {
+					err = fmt.Errorf("%w（经本机代理重试亦失败：%v）", err, pErr)
+				}
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("拉取订阅失败：%w", err)
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("订阅返回状态码 %d", resp.StatusCode)
-		}
-		b, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024))
-		if err != nil {
-			return err
-		}
-		rawContent = string(b)
-		subUserInfoHdr = resp.Header.Get("subscription-userinfo")
-		pageURLHdr = resp.Header.Get("profile-web-page-url")
 	}
 
 	nodes, err := ParseSubscriptionContent(rawContent)

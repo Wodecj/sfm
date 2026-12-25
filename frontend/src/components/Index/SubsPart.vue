@@ -19,6 +19,8 @@ const forceUpdate = async ( e = void 0, name = '' ) => {
     }
     catch( err ) {
       e.target.innerText = '失败'
+      const msg = typeof err === 'string' ? err : err?.message || err?.data || ''
+      if ( msg ) alert( msg )
     }
     await getLatestSubInfos()
     await new Promise( r => setTimeout( r, 3000 ) )

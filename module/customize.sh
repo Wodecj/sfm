@@ -4,7 +4,9 @@ if [ "${ARCH}" != "arm64" ]; then
   abort "- 不支持的架构，本模块只支持 arm64 架构的设备"
 fi
 
-unzip -o "${ZIPFILE}" -x 'META-INF/*' -d "${MODPATH}" >&2
+if ! unzip -o "${ZIPFILE}" -x 'META-INF/*' -d "${MODPATH}" >&2; then
+  abort "! 安装包解压失败（可能下载不完整，请重新下载后刷入）"
+fi
 set_perm_recursive "${MODPATH}" 0 0 0755 0644
 for sfm_exec in "${MODPATH}/service.sh" "${MODPATH}/post-fs-data.sh" "${MODPATH}/uninstall.sh" "${MODPATH}/keycheck" "${MODPATH}/sfm/sfm-daemon" "${MODPATH}/sfm/singBox"; do
   [ -f "$sfm_exec" ] && set_perm "$sfm_exec" 0 0 0755

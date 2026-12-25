@@ -285,6 +285,8 @@ func main() {
 		return
 	}
 
+	initAndroidNetwork()
+
 	baseDir := *dataDirFlag
 	if baseDir == "" {
 		exe, err := os.Executable()
