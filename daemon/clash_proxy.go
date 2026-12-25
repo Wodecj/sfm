@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -86,7 +87,10 @@ func StartClashCompatProxy(
 		ctx:           ctx,
 		cancel:        cancel,
 	}
-	p.srv = &http.Server{Handler: http.HandlerFunc(p.serveHTTP)}
+	p.srv = &http.Server{
+		Handler:           http.HandlerFunc(p.serveHTTP),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 	go func() {
 		_ = p.srv.Serve(ln)
 	}()
@@ -147,11 +151,16 @@ func (p *ClashCompatProxy) checkSecret(r *http.Request) bool {
 	if p.secret == "" {
 		return true
 	}
+	want := []byte(p.secret)
 	auth := r.Header.Get("Authorization")
-	if auth == "Bearer "+p.secret || auth == p.secret {
+	if strings.HasPrefix(auth, "Bearer ") {
+		if subtle.ConstantTimeCompare([]byte(auth[7:]), want) == 1 {
+			return true
+		}
+	} else if subtle.ConstantTimeCompare([]byte(auth), want) == 1 {
 		return true
 	}
-	if r.URL.Query().Get("token") == p.secret {
+	if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("token")), want) == 1 {
 		return true
 	}
 	return false
@@ -197,6 +206,10 @@ func (p *ClashCompatProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	switch {
 	case path == "/proxies" && r.Method == http.MethodGet:
+		if !p.checkSecret(r) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Unauthorized"})
+			return
+		}
 		// If startup auto-healthcheck is still in progress right after start/restart,
 		// wait briefly (up to 4s) so the very first open of「操作核心」already shows live latency dots!
 		if !p.waitStartupHealthcheck(r.Context()) {
@@ -329,7 +342,7 @@ func (p *ClashCompatProxy) collectClashModes() []string {
 }
 
 func (p *ClashCompatProxy) handleConfigsGet(w http.ResponseWriter, r *http.Request) {
-	data, status, err := p.fetchUpstreamJSON("/configs")
+	data, status, err := p.fetchUpstreamJSONCtx(r.Context(), "/configs")
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"message": err.Error()})
 		return
@@ -351,7 +364,7 @@ func (p *ClashCompatProxy) handleConfigsGet(w http.ResponseWriter, r *http.Reque
 
 func (p *ClashCompatProxy) handleProvidersProxies(w http.ResponseWriter, r *http.Request) {
 	liveProxies := map[string]any{}
-	if up, status, err := p.fetchUpstreamJSON("/proxies"); err == nil && status == http.StatusOK {
+	if up, status, err := p.fetchUpstreamJSONCtx(r.Context(), "/proxies"); err == nil && status == http.StatusOK {
 		if pm, ok := up["proxies"].(map[string]any); ok {
 			liveProxies = pm
 		}

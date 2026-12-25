@@ -91,6 +91,8 @@ type App struct {
 
 	verMu    sync.Mutex
 	verCache versionCache
+
+	bgMu sync.Mutex
 }
 
 func detectPlatform() string {
@@ -313,14 +315,41 @@ func (a *App) SaveBaseConfigLocked() error {
 }
 
 func writeFileAtomic(target string, data []byte, perm os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	dir := filepath.Dir(target)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := target + ".new"
-	if err := os.WriteFile(tmp, data, perm); err != nil {
+	f, err := os.CreateTemp(dir, ".sfm-tmp-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, target)
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Chmod(perm); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // normalizeYAML recursively converts yaml.v3 decoded maps into JSON-compatible map[string]any.

@@ -295,9 +295,15 @@ func (k *KernelController) startInner() error {
 	k.ensureDevTun()
 
 	// Validate box.json before launching
-	checkCmd := exec.Command(sb, "check", "-D", k.app.baseDir, "-c", "box.json")
-	if out, err := checkCmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("box.json 校验失败，原因是：%s (%v)", strings.TrimSpace(string(out)), err)
+	checkBoxJSON := func() error {
+		checkCmd := exec.Command(sb, "check", "-D", k.app.baseDir, "-c", "box.json")
+		if out, err := checkCmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("box.json 校验失败，原因是：%s (%v)", strings.TrimSpace(string(out)), err)
+		}
+		return nil
+	}
+	if err := checkBoxJSON(); err != nil {
+		return err
 	}
 	k.backupBoxLog(compiled)
 
@@ -323,6 +329,9 @@ func (k *KernelController) startInner() error {
 			k.app.logWarn("Clash API 兼容代理启动失败，回退直连核心端口：" + err.Error())
 			compiled, _, err = k.generateBoxJSONWithMeta("")
 			if err != nil {
+				return err
+			}
+			if err := checkBoxJSON(); err != nil {
 				return err
 			}
 		}

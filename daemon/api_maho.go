@@ -339,6 +339,9 @@ func clampF(v, lo, hi float64) float64 {
 }
 
 func (a *App) handleBackground(w http.ResponseWriter, r *http.Request) {
+	a.bgMu.Lock()
+	defer a.bgMu.Unlock()
+
 	bgDir := a.pathBgDir()
 	metaFile := filepath.Join(bgDir, "meta.json")
 	imgFile := filepath.Join(bgDir, "image.bin")

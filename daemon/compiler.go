@@ -134,11 +134,19 @@ func CompileToSingBox114WithMeta(rawConfig map[string]any, baseDir string, platf
 		if en, ok := fakeipCfg["enabled"].(bool); ok && en {
 			fakeipEnabled = true
 		}
-		if s, ok := fakeipCfg["inet4_range"].(string); ok && s != "" {
-			inet4Range = s
+		if s, has := fakeipCfg["inet4_range"].(string); has {
+			inet4Range = strings.TrimSpace(s)
+		} else if _, present := fakeipCfg["inet4_range"]; !present && fakeipEnabled {
+			inet4Range = ""
 		}
-		if s, ok := fakeipCfg["inet6_range"].(string); ok && s != "" {
-			inet6Range = s
+		if s, has := fakeipCfg["inet6_range"].(string); has {
+			inet6Range = strings.TrimSpace(s)
+		} else if _, present := fakeipCfg["inet6_range"]; !present && fakeipEnabled {
+			inet6Range = ""
+		}
+		// Safety net: if both ranges were omitted/cleared, keep IPv4 FakeIP default so sing-box stays valid
+		if fakeipEnabled && inet4Range == "" && inet6Range == "" {
+			inet4Range = "28.0.0.0/8"
 		}
 		fakeipExclude, _ = fakeipCfg["exclude_rule"].(map[string]any)
 	}
@@ -546,12 +554,17 @@ func CompileToSingBox114WithMeta(rawConfig map[string]any, baseDir string, platf
 		if addr == "fakeip" {
 			fakeipServerTags[tag] = true
 			if fakeipEnabled {
-				dnsServers = append(dnsServers, map[string]any{
-					"tag":         tag,
-					"type":        "fakeip",
-					"inet4_range": inet4Range,
-					"inet6_range": inet6Range,
-				})
+				fs := map[string]any{
+					"tag":  tag,
+					"type": "fakeip",
+				}
+				if inet4Range != "" {
+					fs["inet4_range"] = inet4Range
+				}
+				if inet6Range != "" {
+					fs["inet6_range"] = inet6Range
+				}
+				dnsServers = append(dnsServers, fs)
 			}
 			continue
 		}
@@ -869,7 +882,18 @@ func CompileToSingBox114WithMeta(rawConfig map[string]any, baseDir string, platf
 			}
 			if fip, ok := clean["fake_ip"].(bool); ok && fip {
 				delete(clean, "fake_ip")
-				clean["ip_cidr"] = []string{inet4Range, inet6Range}
+				cidrs := []string{}
+				if inet4Range != "" {
+					cidrs = append(cidrs, inet4Range)
+				}
+				if inet6Range != "" {
+					cidrs = append(cidrs, inet6Range)
+				}
+				if len(cidrs) > 0 {
+					clean["ip_cidr"] = cidrs
+				} else {
+					continue
+				}
 			}
 			routeRules = append(routeRules, expandClashModes(clean)...)
 		}

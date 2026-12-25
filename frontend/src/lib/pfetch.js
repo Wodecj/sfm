@@ -41,7 +41,7 @@ const parseResponseBody = async ( response, responseType = '', contentType = '',
         if ( empty ) return ''
         return response.text()
       } else if ( contentType.includes( 'json' ) ) {
-        if ( empty ) return new FormData
+        if ( empty ) return {}
         return response.json()
       } else if ( contentType.includes( 'form-data' ) ) {
         if ( empty ) return new FormData
@@ -106,20 +106,41 @@ const getFileName = ( url = '', contentDisposition = '' ) => {
 }
 
 const nfetch = async ( url = '', method, config, timeout = 3 ) => {
-  const { responseType, retry = 3 , ...rest } = config
+  const defaultRetry = ( method === 'GET' || method === 'HEAD' ) ? 3 : 0
+  const { responseType, retry = defaultRetry, signal: externalSignal, ...rest } = config
   if ( typeof retry !== 'number' ) throw( `retry must be number` )
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout( () => {
+    timedOut = true
+    controller.abort()
+  }, timeout )
+  const onExternalAbort = () => controller.abort()
+  if ( externalSignal ) {
+    if ( externalSignal.aborted ) controller.abort()
+    else externalSignal.addEventListener( 'abort', onExternalAbort, { once: true } )
+  }
   /**
-   * A morden fetch container with retry 
+   * A modern fetch container with AbortController timeout and safe retry
    * @param    { Number }  count  Record count retried
    * @returns  { Promise<Response> }
    */
-  const fetchContainer = count => fetch( url, { ...rest, method } )
+  const fetchContainer = count => fetch( url, { ...rest, method, signal: controller.signal } )
   .catch( e => {
-    if ( count < retry ) return fetchContainer( count + 1 )
+    if ( ! timedOut && ! controller.signal.aborted && count < retry ) return fetchContainer( count + 1 )
+    if ( timedOut ) throw `${timeout / 1000}s timeout`
     if ( runningEnv ) throw e.message
-    throw e.cause.message
+    throw e.cause ? e.cause.message : e.message
   } )
-  const response = await Promise.race( [ fetchContainer( 0 ), delay( timeout ).then( () => { throw `${timeout}s timeout` } ) ] ).catch( message => { throw { message } } )
+  let response
+  try {
+    response = await fetchContainer( 0 )
+  } catch ( message ) {
+    throw { message }
+  } finally {
+    clearTimeout( timer )
+    if ( externalSignal ) externalSignal.removeEventListener( 'abort', onExternalAbort )
+  }
   const { ok, status, statusText, headers: headersRaw, redirected, url: reqUrl, type } = response
   const headers = {}
   headersRaw.forEach( ( v, k ) => { headers[ k.toLowerCase() ] = v.toLowerCase() } )

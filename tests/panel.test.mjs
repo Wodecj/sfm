@@ -35,6 +35,13 @@ test('frontend/src/components/ClashWS.js drops closed connections, guards nulls,
   assert.match(ws, /addEventListener\(\s*'error'/, 'must handle WebSocket error events');
 });
 
+test('frontend/src/lib/pfetch.js aborts timed-out requests, skips unsafe retries, and fixes empty JSON', () => {
+  const code = fs.readFileSync(path.join(ROOT, 'frontend/src/lib/pfetch.js'), 'utf8');
+  assert.match(code, /new AbortController\(\)/, 'pfetch must use AbortController for timeouts');
+  assert.match(code, /method === 'GET' \|\| method === 'HEAD'/, 'default retries must only apply to GET/HEAD');
+  assert.doesNotMatch(code, /contentType\.includes\( 'json' \)[\s\S]{0,80}return new FormData/, 'empty JSON must not return FormData');
+});
+
 test('frontend/public/Initialization.js handles modern, unknown WebView, old, and IE UAs safely', () => {
   const code = fs.readFileSync(path.join(ROOT, 'frontend/public/Initialization.js'), 'utf8');
   assert.doesNotMatch(code, /MSInpoutMethodContext/, 'typo must be fixed');

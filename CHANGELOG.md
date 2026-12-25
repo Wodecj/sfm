@@ -1,5 +1,15 @@
 # 更新日志（Changelog）
 
+## [v20261225.1] - 完成审计改进项 #9～#19（引用联动、安全与可复现构建、Vite 6 零漏洞、后台省电）
+
+- **出站组改名引用联动与重名校验（[api_box.go](daemon/api_box.go)）**：重命名 `selector`/`urltest` 策略组时自动同步更新 `route.final`、`route.rules`（含嵌套）、其他策略组 `outbounds`/`default`、`rule_set.download_detour` 和 `dns.servers.detour`；添加/编辑 DNS 服务器与出站组时拒绝重复 `tag`，避免破坏排序。
+- **尊重 FakeIP IPv6 留空设置（[compiler.go](daemon/compiler.go)）**：清空 FakeIP `inet6_range` 后不再被编译器强行写回 `fc00::/18`。
+- **更稳健的原子写入与背景并发锁（[state.go](daemon/state.go)、[api_maho.go](daemon/api_maho.go)）**：`writeFileAtomic` 改为 `os.CreateTemp` + `Chmod` + `Sync` + `Close` + `Rename`，防止并发写临时文件冲突或断电损坏；`handleBackground` 增加 `bgMu` 互斥锁保护 `meta.json` 与 `image.bin` 成对读写。
+- **鉴权与代理细节加固（[main.go](daemon/main.go)、[clash_proxy.go](daemon/clash_proxy.go)、[kernel.go](daemon/kernel.go)）**：API 与 Clash 代理密钥校验改用 `crypto/subtle.ConstantTimeCompare`；HTTP 服务配置 `ReadHeaderTimeout: 10s`；`GET /proxies` 先鉴权再等待启动测速；上游请求透传 `r.Context()`；兼容代理失败回退直连后同样执行 `singBox check`。
+- **前端请求层加固与后台省电（[pfetch.js](frontend/src/lib/pfetch.js)、[SingBoxPart.vue](frontend/src/components/Index/SingBoxPart.vue)、[LogPart.vue](frontend/src/components/Index/LogPart.vue)）**：超时接入 `AbortController`；默认仅对 `GET`/`HEAD` 重试（不再误重试 `POST`/`PUT`/`DELETE`）；修复空 JSON 返回 `FormData`；页面切后台时轮询放宽至 `10s`，回前台立即刷新。
+- **可复现构建与零依赖漏洞（`daemon/go.sum`、[ci.yml](.github/workflows/ci.yml)、[release.yml](.github/workflows/release.yml)、[frontend/package.json](frontend/package.json)）**：提交 `daemon/go.sum` 并移除 CI 中的 `go mod tidy`，恢复 Go 缓存；升级 `vite` 至 `6.4.6`，`npm --prefix frontend audit` 达成 **0 漏洞**。
+- **补充回归测试（[daemon_test.go](daemon/daemon_test.go)、[panel.test.mjs](tests/panel.test.mjs)）**：新增出站改名/重名、FakeIP IPv6 留空、未授权 `/proxies` 快速拒绝、畸形订阅防崩溃及 `pfetch` 超时/重试校验。
+
 ## [v20261225] - 稳定性与安全加固（修复 #1～#8）及大幅精简遗留冗余代码
 
 - **核心生命周期与网络安全加固（[kernel.go](daemon/kernel.go)）**：

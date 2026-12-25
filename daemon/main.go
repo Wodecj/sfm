@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/subtle"
 	"flag"
 	"fmt"
 	"io"
@@ -79,7 +80,7 @@ func (a *App) checkAuth(w http.ResponseWriter, r *http.Request) bool {
 	a.mu.RLock()
 	want := a.cfg.AuthorizationKey
 	a.mu.RUnlock()
-	if got != want {
+	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
 		writeText(w, http.StatusUnauthorized, "Invalid Authorization")
 		return false
 	}
@@ -349,7 +350,10 @@ func main() {
 		}()
 	}
 
-	srv := &http.Server{Handler: app.Handler()}
+	srv := &http.Server{
+		Handler:           app.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 	go func() {

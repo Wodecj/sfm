@@ -7,7 +7,7 @@ let abortFlag = false
 const logArr = reactive( [] )
 let logTimeStamp = 0
 
-const delay = timeout => new Promise( r => setTimeout( r, timeout ) )
+const delay = timeout => new Promise( r => setTimeout( r, document.visibilityState === 'hidden' ? Math.max( timeout, 10000 ) : timeout ) )
 
 const parseLog = async timestamp => {
   const { data: logs = [] } = await nfetch.get( 'details' )

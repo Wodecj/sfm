@@ -1,6 +1,6 @@
 {
   "name": "sfm-panel-frontend",
-  "version": "20261225.0.0",
+  "version": "20261225.1.0",
   "private": true,
   "type": "module",
   "description": "Standalone Vue 3 + Vite source project for the SFM (SingBox For Magisk) web management panel",
@@ -18,8 +18,8 @@
     "vue3-ace-editor": "^2.2.4"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^5.1.4",
+    "@vitejs/plugin-vue": "^5.2.4",
     "less": "^4.2.0",
-    "vite": "^5.4.11"
+    "vite": "^6.4.6"
   }
 }

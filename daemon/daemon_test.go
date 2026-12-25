@@ -667,9 +667,10 @@ func TestSaveConfigFailureReturns500(t *testing.T) {
 	app := NewApp(dir)
 	_ = app.LoadConfig()
 	_ = app.LoadBaseConfig()
-	// Create a directory at baseConfig.yaml.new so writeFileAtomic rename fails deterministically
-	_ = os.MkdirAll(basePath+".new", 0o755)
-	_ = os.WriteFile(filepath.Join(basePath+".new", "lock"), []byte("x"), 0o644)
+	// Replace baseConfig.yaml with a directory so os.Rename(tmp, basePath) fails deterministically (even as root)
+	_ = os.Remove(basePath)
+	_ = os.MkdirAll(basePath, 0o755)
+	_ = os.WriteFile(filepath.Join(basePath, "lock"), []byte("x"), 0o644)
 
 	srv := httptest.NewServer(app.Handler())
 	defer srv.Close()
@@ -684,5 +685,140 @@ func TestSaveConfigFailureReturns500(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("expected 500 when baseConfig.yaml save fails, got %d", res.StatusCode)
+	}
+}
+
+func TestOutboundRenameSyncsRefsAndRejectsDuplicateTags(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "src", "log"), 0o755)
+	rawBase, _ := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "baseConfig.yaml"))
+	_ = os.WriteFile(filepath.Join(dir, "src", "baseConfig.yaml"), rawBase, 0o644)
+
+	app := NewApp(dir)
+	_ = app.LoadConfig()
+	_ = app.LoadBaseConfig()
+	app.baseCfg["outbounds"] = []any{
+		map[string]any{"tag": "direct", "type": "direct"},
+		map[string]any{"tag": "GroupA", "type": "selector", "outbounds": []any{"direct"}},
+		map[string]any{"tag": "GroupB", "type": "selector", "outbounds": []any{"GroupA"}, "default": "GroupA"},
+	}
+	app.baseCfg["route"] = map[string]any{
+		"final": "GroupA",
+		"rules": []any{map[string]any{"domain": []any{"example.com"}, "outbound": "GroupA"}},
+	}
+	app.baseCfg["dns"] = map[string]any{
+		"servers": []any{map[string]any{"tag": "d1", "address": "https://dns.google/dns-query", "detour": "GroupA"}},
+		"rules":   []any{},
+	}
+
+	srv := httptest.NewServer(app.Handler())
+	defer srv.Close()
+
+	// 1. Duplicate outbound tag rejected
+	req, _ := http.NewRequest("PUT", srv.URL+"/api/box/outbounds", strings.NewReader(`{"type":"add","outbound":{"tag":"GroupA","type":"selector"}}`))
+	req.Header.Set("authorization", "node")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("expected 500 for duplicate outbound tag, got err=%v status=%d", err, res.StatusCode)
+	}
+	res.Body.Close()
+
+	// 2. Duplicate DNS server tag rejected
+	req, _ = http.NewRequest("PUT", srv.URL+"/api/box/dns/servers", strings.NewReader(`{"type":"add","server":{"tag":"d1","address":"1.1.1.1"}}`))
+	req.Header.Set("authorization", "node")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("expected 500 for duplicate DNS tag, got err=%v status=%d", err, res.StatusCode)
+	}
+	res.Body.Close()
+
+	// 3. Rename GroupA -> GroupNew updates route.final, route.rules, GroupB.outbounds, GroupB.default, and dns.servers[].detour
+	req, _ = http.NewRequest("PUT", srv.URL+"/api/box/outbounds", strings.NewReader(`{"type":"edit","id":0,"outbound":{"tag":"GroupNew","type":"selector","outbounds":["direct"]}}`))
+	req.Header.Set("authorization", "node")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 for outbound rename, got err=%v status=%d", err, res.StatusCode)
+	}
+	res.Body.Close()
+
+	app.mu.RLock()
+	rm := app.baseCfg["route"].(map[string]any)
+	gb := app.baseCfg["outbounds"].([]any)[2].(map[string]any)
+	d1 := app.baseCfg["dns"].(map[string]any)["servers"].([]any)[0].(map[string]any)
+	r0 := rm["rules"].([]any)[0].(map[string]any)
+	app.mu.RUnlock()
+
+	if rm["final"] != "GroupNew" || r0["outbound"] != "GroupNew" || gb["default"] != "GroupNew" || gb["outbounds"].([]any)[0] != "GroupNew" || d1["detour"] != "GroupNew" {
+		t.Fatalf("rename did not update all refs: final=%v r0=%v gb=%+v d1=%+v", rm["final"], r0["outbound"], gb, d1)
+	}
+}
+
+func TestFakeIPClearedInet6StaysDisabled(t *testing.T) {
+	dir := t.TempDir()
+	rawBase, _ := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "baseConfig.yaml"))
+	_ = os.MkdirAll(filepath.Join(dir, "src"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "src", "baseConfig.yaml"), rawBase, 0o644)
+
+	app := NewApp(dir)
+	_ = app.LoadBaseConfig()
+	dm := app.baseCfg["dns"].(map[string]any)
+	fip := dm["fakeip"].(map[string]any)
+	delete(fip, "inet6_range")
+
+	compiled := CompileToSingBox114(app.baseCfg, dir, "linux")
+	srvs := compiled["dns"].(map[string]any)["servers"].([]map[string]any)
+	for _, s := range srvs {
+		if s["type"] == "fakeip" {
+			if _, hasV6 := s["inet6_range"]; hasV6 {
+				t.Fatalf("cleared inet6_range must not be re-injected, got %+v", s)
+			}
+			return
+		}
+	}
+	t.Fatalf("expected fakeip dns server in compiled config")
+}
+
+func TestClashCompatProxyRejectsUnauthorizedProxiesImmediately(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "src", "log"), 0o755)
+	app := NewApp(dir)
+	mockSB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"proxies": map[string]any{}})
+	}))
+	defer mockSB.Close()
+
+	listenAddr, err := allocFreeLoopbackAddr()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := StartClashCompatProxy(listenAddr, strings.TrimPrefix(mockSB.URL, "http://"), "topsecret", app, map[string][]string{"demo": {"n1"}}, map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	// Simulate an active startup healthcheck channel
+	proxy.startupMu.Lock()
+	proxy.startupDone = make(chan struct{})
+	proxy.startupMu.Unlock()
+
+	start := time.Now()
+	res, err := http.Get("http://" + listenAddr + "/proxies")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without secret, got %d", res.StatusCode)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("unauthorized /proxies waited on startup healthcheck: %v", time.Since(start))
+	}
+}
+
+func TestMalformedSubscriptionsDoNotPanic(t *testing.T) {
+	for _, bad := range []string{"", "   ", "not-base64!!!", "ss://bad", "vless://", "vmess://###", "trojan://example.com"} {
+		if nodes, err := ParseSubscriptionContent(bad); err == nil && len(nodes) > 0 {
+			t.Fatalf("expected malformed input %q to produce no nodes, got %+v", bad, nodes)
+		}
 	}
 }

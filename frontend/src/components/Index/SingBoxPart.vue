@@ -11,6 +11,8 @@ const nfetch = new pfetch( { baseUrl: '/api/', headers: { authorization: window.
 const showSpeed = ref( window.localStorage.getItem( 'showSpeed' ) === 'true' )
 const { push } = useRouter()
 let abortFlag = false
+let pollTimer = null
+let onVis = null
 const singBoxStatus = reactive({
   status: '正在初始化',
   pid: null,
@@ -75,6 +77,12 @@ const controller = async method => {
 }
 
 onMounted( () => {
+  const schedule = ( fn, ms ) => {
+    if ( abortFlag ) return
+    clearTimeout( pollTimer )
+    const wait = document.visibilityState === 'hidden' ? Math.max( ms, 10000 ) : ms
+    pollTimer = setTimeout( fn, wait )
+  }
   const intervalFunc = () => {
     if ( abortFlag ) return
     return nfetch.get( 'kernel' )
@@ -108,7 +116,7 @@ onMounted( () => {
       return true
     } )
     .then( needSet => needSet && setNotWorkingStatus() )
-    .then( () => setTimeout( intervalFunc, 1000 ) )
+    .then( () => schedule( intervalFunc, 1000 ) )
     .catch( () => {
       singBoxStatus.status = '失去控制'
       setNotWorkingStatus()
@@ -119,12 +127,23 @@ onMounted( () => {
     if ( abortFlag ) return
     nfetch.head( '' )
     .then( intervalFunc, e => CommonChecker( e, push ) )
-    .catch( () => setTimeout( intervallFunc, 500 ) )
+    .catch( () => schedule( intervallFunc, 500 ) )
   }
+  onVis = () => {
+    if ( document.visibilityState === 'visible' && ! abortFlag ) {
+      clearTimeout( pollTimer )
+      intervalFunc()
+    }
+  }
+  document.addEventListener( 'visibilitychange', onVis )
   intervallFunc()
 } )
 
-onBeforeUnmount( () => { abortFlag = true } )
+onBeforeUnmount( () => {
+  abortFlag = true
+  clearTimeout( pollTimer )
+  if ( onVis ) document.removeEventListener( 'visibilitychange', onVis )
+} )
 
 </script>
 

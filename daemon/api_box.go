@@ -242,13 +242,15 @@ func (a *App) handleBoxDNSServers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reordered := make([]any, 0, len(body.Order))
+		seen := map[string]bool{}
 		for _, tag := range body.Order {
 			m, ok := byTag[tag]
-			if !ok {
+			if !ok || seen[tag] {
 				a.mu.Unlock()
 				writeText(w, http.StatusInternalServerError, "order 内容不合法 喵")
 				return
 			}
+			seen[tag] = true
 			reordered = append(reordered, m)
 		}
 		dm["servers"] = reordered
@@ -273,8 +275,16 @@ func (a *App) handleBoxDNSServers(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		dm := a.ensureDNSMapLocked()
 		srvs, _ := dm["servers"].([]any)
+		newTag := asStr(body.Server["tag"])
 		switch body.Type {
 		case "add":
+			for _, it := range srvs {
+				if m, ok := it.(map[string]any); ok && asStr(m["tag"]) == newTag {
+					a.mu.Unlock()
+					writeText(w, http.StatusInternalServerError, "DNS 服务器名称重复 喵")
+					return
+				}
+			}
 			srvs = append(srvs, body.Server)
 		case "edit":
 			idx, ok := parseIndexParam(fmt.Sprint(body.ID), len(srvs))
@@ -285,7 +295,17 @@ func (a *App) handleBoxDNSServers(w http.ResponseWriter, r *http.Request) {
 			}
 			oldMap, _ := srvs[idx].(map[string]any)
 			oldTag := asStr(oldMap["tag"])
-			newTag := asStr(body.Server["tag"])
+			if oldTag != newTag {
+				for i, it := range srvs {
+					if i != idx {
+						if m, ok := it.(map[string]any); ok && asStr(m["tag"]) == newTag {
+							a.mu.Unlock()
+							writeText(w, http.StatusInternalServerError, "DNS 服务器名称重复 喵")
+							return
+						}
+					}
+				}
+			}
 			srvs[idx] = body.Server
 			if oldTag != newTag {
 				if rules, ok := dm["rules"].([]any); ok {
@@ -493,6 +513,67 @@ func (a *App) handleBoxInbounds(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func renameOutboundRefsLocked(baseCfg map[string]any, groups []any, oldTag, newTag string) {
+	// Update references in other selector/urltest groups
+	for _, it := range groups {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		if obs, ok := m["outbounds"].([]any); ok {
+			for i, x := range obs {
+				if asStr(x) == oldTag {
+					obs[i] = newTag
+				}
+			}
+		}
+		if asStr(m["default"]) == oldTag {
+			m["default"] = newTag
+		}
+	}
+	// Update route.final, route.rules (recursive), and rule_set download_detour
+	var walkRules func([]any)
+	walkRules = func(rules []any) {
+		for _, rit := range rules {
+			rm, ok := rit.(map[string]any)
+			if !ok {
+				continue
+			}
+			if asStr(rm["outbound"]) == oldTag {
+				rm["outbound"] = newTag
+			}
+			if sub, ok := rm["rules"].([]any); ok {
+				walkRules(sub)
+			}
+		}
+	}
+	if rm, ok := baseCfg["route"].(map[string]any); ok {
+		if asStr(rm["final"]) == oldTag {
+			rm["final"] = newTag
+		}
+		if rules, ok := rm["rules"].([]any); ok {
+			walkRules(rules)
+		}
+		if rsList, ok := rm["rule_set"].([]any); ok {
+			for _, it := range rsList {
+				if rs, ok := it.(map[string]any); ok && asStr(rs["download_detour"]) == oldTag {
+					rs["download_detour"] = newTag
+				}
+			}
+		}
+	}
+	// Update dns.servers[].detour
+	if dm, ok := baseCfg["dns"].(map[string]any); ok {
+		if srvs, ok := dm["servers"].([]any); ok {
+			for _, it := range srvs {
+				if s, ok := it.(map[string]any); ok && asStr(s["detour"]) == oldTag {
+					s["detour"] = newTag
+				}
+			}
+		}
+	}
+}
+
 func splitOutbounds(all []any) (fixed []any, groups []any) {
 	for _, it := range all {
 		m, ok := it.(map[string]any)
@@ -545,13 +626,15 @@ func (a *App) handleBoxOutbounds(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reordered := make([]any, 0, len(body.Order))
+		seen := map[string]bool{}
 		for _, tag := range body.Order {
 			m, ok := byTag[tag]
-			if !ok {
+			if !ok || seen[tag] {
 				a.mu.Unlock()
 				writeText(w, http.StatusInternalServerError, "order 内容不合法 喵")
 				return
 			}
+			seen[tag] = true
 			reordered = append(reordered, m)
 		}
 		a.baseCfg["outbounds"] = append(fixed, reordered...)
@@ -584,6 +667,13 @@ func (a *App) handleBoxOutbounds(w http.ResponseWriter, r *http.Request) {
 		fixed, groups := splitOutbounds(all)
 		switch body.Type {
 		case "add":
+			for _, it := range all {
+				if m, ok := it.(map[string]any); ok && asStr(m["tag"]) == tag {
+					a.mu.Unlock()
+					writeText(w, http.StatusInternalServerError, "出站名称重复 喵")
+					return
+				}
+			}
 			groups = append(groups, body.Outbound)
 		case "edit":
 			idx, ok := parseIndexParam(fmt.Sprint(body.ID), len(groups))
@@ -592,7 +682,30 @@ func (a *App) handleBoxOutbounds(w http.ResponseWriter, r *http.Request) {
 				writeText(w, http.StatusInternalServerError, "ID 不合法 喵")
 				return
 			}
+			oldMap, _ := groups[idx].(map[string]any)
+			oldTag := asStr(oldMap["tag"])
+			if oldTag != tag {
+				for _, it := range fixed {
+					if m, ok := it.(map[string]any); ok && asStr(m["tag"]) == tag {
+						a.mu.Unlock()
+						writeText(w, http.StatusInternalServerError, "出站名称重复 喵")
+						return
+					}
+				}
+				for i, it := range groups {
+					if i != idx {
+						if m, ok := it.(map[string]any); ok && asStr(m["tag"]) == tag {
+							a.mu.Unlock()
+							writeText(w, http.StatusInternalServerError, "出站名称重复 喵")
+							return
+						}
+					}
+				}
+			}
 			groups[idx] = body.Outbound
+			if oldTag != tag {
+				renameOutboundRefsLocked(a.baseCfg, groups, oldTag, tag)
+			}
 		default:
 			a.mu.Unlock()
 			writeText(w, http.StatusInternalServerError, "type 不合法 喵")
