@@ -67,10 +67,10 @@ dns:
   servers:
     - tag: direct-dns
       address:
-        - 114.dns
+        - dns.alidns.com
         - pod.dns
         - byte.dns
-        - dns.alidns.com
+        - 114.dns
       detour: 本机直连
     - tag: domestic-dns
       address:

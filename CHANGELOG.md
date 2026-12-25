@@ -1,5 +1,13 @@
 # 更新日志（Changelog）
 
+## [v20261225.6] - 修复无 IPv6 路由网络下开启核心后国内直连报错（network is unreachable）
+
+- **自动适配 IPv4-only 网络并让 TUN 模式真正遵循 `ipv6` 开关（[compiler.go](daemon/compiler.go)、[kernel.go](daemon/kernel.go)）**：
+  - 根因：在仅 IPv4 网络下（或用户已关闭 `ipv6` 开关），TUN 仍分配了 `fdfe:dcba:9876::1/126` 且 FakeIP 仍分配 `fc00::/18`，导致系统及核心向国内直连地址（如 `240e:...`）发起 IPv6 连接并大量报错 `dial tcp [...]: connect: network is unreachable`，而国外流量经代理节点转发仍正常。
+  - 修复：启动核心前通过零发包 UDP6 路由表探测当前网络是否具备可用公网 IPv6 路由；当关闭 `ipv6` 或未检测到公网 IPv6 路由时，自动移除 TUN IPv6 地址与 FakeIP `inet6_range`、对 `AAAA` 查询返回空 `NOERROR`、并将 `route.default_domain_resolver` 设为 `ipv4_only`；双栈网络下默认设为 `prefer_ipv4` 提升国内直连稳定性。
+- **优化默认直连 DNS 优先级（[baseConfig.yaml](module/sfm/src/baseConfig.yaml)）**：将 `direct-dns` 首位从 `114.dns` 调整为更稳定的 `dns.alidns.com`（`223.5.5.5`）。
+- **补充单元测试（[daemon_test.go](daemon/daemon_test.go)）**：新增 `TestCompileIPv6DisabledPreventsUnreachableDomesticIPv6`。
+
 ## [v20261225.5] - 统一首页快捷节点与出站设置的延迟分级与配色风格
 
 - **统一全局延迟区间与配色（[style.css](frontend/src/style.css)、[QuickNodeSelector.vue](frontend/src/components/Index/QuickNodeSelector.vue)、[ProxyItem.vue](frontend/src/components/ClashApiPart/PickupProxies/ProxyItem.vue)、[ProxySquare.vue](frontend/src/components/ClashApiPart/PickupProxies/ProxySquare.vue)）**：

@@ -778,6 +778,59 @@ func TestFakeIPClearedInet6StaysDisabled(t *testing.T) {
 	t.Fatalf("expected fakeip dns server in compiled config")
 }
 
+func TestCompileIPv6DisabledPreventsUnreachableDomesticIPv6(t *testing.T) {
+	dir := t.TempDir()
+	rawBase, _ := os.ReadFile(filepath.Join("..", "module", "sfm", "src", "baseConfig.yaml"))
+	_ = os.MkdirAll(filepath.Join(dir, "src"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "src", "baseConfig.yaml"), rawBase, 0o644)
+
+	app := NewApp(dir)
+	_ = app.LoadBaseConfig()
+
+	// 1. IPv6 disabled -> strip TUN IPv6, omit FakeIP inet6_range, block AAAA with NOERROR, default_domain_resolver ipv4_only
+	compiledV4, _ := CompileToSingBox114WithOptions(app.baseCfg, dir, "android", CompileOptions{IPv6: false})
+	inbs := compiledV4["inbounds"].([]any)
+	foundTun := false
+	for _, it := range inbs {
+		m := it.(map[string]any)
+		if m["type"] == "tun" {
+			foundTun = true
+			addrs := m["address"].([]string)
+			for _, a := range addrs {
+				if strings.Contains(a, ":") {
+					t.Fatalf("expected no IPv6 TUN address when IPv6=false, got %v", addrs)
+				}
+			}
+		}
+	}
+	if !foundTun {
+		t.Fatalf("expected tun inbound")
+	}
+	dnsV4 := compiledV4["dns"].(map[string]any)
+	for _, s := range dnsV4["servers"].([]map[string]any) {
+		if s["type"] == "fakeip" {
+			if _, hasV6 := s["inet6_range"]; hasV6 {
+				t.Fatalf("expected no inet6_range on fakeip when IPv6=false, got %+v", s)
+			}
+		}
+	}
+	rulesV4 := dnsV4["rules"].([]map[string]any)
+	if len(rulesV4) == 0 || rulesV4[0]["action"] != "predefined" || rulesV4[0]["rcode"] != "NOERROR" {
+		t.Fatalf("expected first DNS rule to return empty NOERROR for AAAA when IPv6=false, got %+v", rulesV4)
+	}
+	resV4 := compiledV4["route"].(map[string]any)["default_domain_resolver"].(map[string]any)
+	if resV4["strategy"] != "ipv4_only" {
+		t.Fatalf("expected ipv4_only default_domain_resolver when IPv6=false, got %+v", resV4)
+	}
+
+	// 2. IPv6 enabled -> keep TUN IPv6 and use prefer_ipv4 for domestic direct stability
+	compiledV6, _ := CompileToSingBox114WithOptions(app.baseCfg, dir, "android", CompileOptions{IPv6: true})
+	resV6 := compiledV6["route"].(map[string]any)["default_domain_resolver"].(map[string]any)
+	if resV6["strategy"] != "prefer_ipv4" {
+		t.Fatalf("expected prefer_ipv4 default_domain_resolver when IPv6=true, got %+v", resV6)
+	}
+}
+
 func TestClashCompatProxyRejectsUnauthorizedProxiesImmediately(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "src", "log"), 0o755)

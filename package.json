@@ -1,6 +1,6 @@
 {
   "name": "sfm-magisk",
-  "version": "20261225.5.0",
+  "version": "20261225.6.0",
   "private": true,
   "type": "module",
   "description": "SingBox For Magisk community-maintained build, scripts, configs, Vue 3 frontend, pure-Go daemon, and companion APK",

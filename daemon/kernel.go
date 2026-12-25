@@ -158,12 +158,35 @@ func (k *KernelController) GenerateBoxJSON() (map[string]any, error) {
 	return compiled, err
 }
 
+func canRouteGlobalIPv6() bool {
+	// UDP dial checks the kernel routing table without sending packets on the wire.
+	c, err := net.DialTimeout("udp6", "[2400:3200::1]:53", 500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	if ua, ok := c.LocalAddr().(*net.UDPAddr); ok && ua.IP != nil {
+		// Ignore private/ULA source (e.g. TUN fdfe:dcba:9876::1 when already running)
+		if ua.IP.IsPrivate() || ua.IP.IsLoopback() || ua.IP.IsLinkLocalUnicast() {
+			return false
+		}
+	}
+	return true
+}
+
 func (k *KernelController) generateBoxJSONWithMeta(internalClashAddr string) (map[string]any, map[string][]string, error) {
 	k.app.logInfo("开始生成核心工作配置")
 	k.app.mu.RLock()
 	raw := deepCloneMap(k.app.baseCfg)
 	bindHost := k.app.cfg.BindHost
+	ipv6Enabled := k.app.cfg.IPv6
 	k.app.mu.RUnlock()
+
+	effectiveIPv6 := ipv6Enabled
+	if effectiveIPv6 && k.app.platform == "android" && !canRouteGlobalIPv6() {
+		effectiveIPv6 = false
+		k.app.logWarn("当前网络未检测到可用 IPv6 路由，已自动禁用 TUN IPv6 并使用仅 IPv4 解析，避免国内直连不可达")
+	}
 
 	// Sync clash_api external_controller bind host
 	if exp, ok := raw["experimental"].(map[string]any); ok {
@@ -176,7 +199,7 @@ func (k *KernelController) generateBoxJSONWithMeta(internalClashAddr string) (ma
 		}
 	}
 
-	compiled, providerNodes := CompileToSingBox114WithMeta(raw, k.app.baseDir, k.app.platform)
+	compiled, providerNodes := CompileToSingBox114WithOptions(raw, k.app.baseDir, k.app.platform, CompileOptions{IPv6: effectiveIPv6})
 
 	// Extract clash_api info for panel
 	port, secret, sni := "9909", "", ""

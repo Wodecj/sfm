@@ -58,6 +58,11 @@ func migrateLegacyRuleSetURL(raw string) string {
 	return u
 }
 
+// CompileOptions controls environment-aware compilation options for sing-box 1.14+.
+type CompileOptions struct {
+	IPv6 bool
+}
+
 // CompileToSingBox114 compiles SFM's panel/baseConfig.yaml model into
 // clean, deprecation-free official SagerNet/sing-box 1.14+ JSON.
 func CompileToSingBox114(rawConfig map[string]any, baseDir string, platform string) map[string]any {
@@ -68,6 +73,12 @@ func CompileToSingBox114(rawConfig map[string]any, baseDir string, platform stri
 // CompileToSingBox114WithMeta compiles baseConfig.yaml into official sing-box 1.14+ JSON
 // and also returns the expanded node tag list per provider name (used by ClashCompatProxy).
 func CompileToSingBox114WithMeta(rawConfig map[string]any, baseDir string, platform string) (map[string]any, map[string][]string) {
+	return CompileToSingBox114WithOptions(rawConfig, baseDir, platform, CompileOptions{IPv6: true})
+}
+
+// CompileToSingBox114WithOptions compiles baseConfig.yaml into official sing-box 1.14+ JSON
+// honoring explicit runtime options such as IPv6 availability.
+func CompileToSingBox114WithOptions(rawConfig map[string]any, baseDir string, platform string, opts CompileOptions) (map[string]any, map[string][]string) {
 	cfg := deepCloneMap(rawConfig)
 
 	isIPLiteral := func(s string) bool {
@@ -142,6 +153,11 @@ func CompileToSingBox114WithMeta(rawConfig map[string]any, baseDir string, platf
 		if s, has := fakeipCfg["inet6_range"].(string); has {
 			inet6Range = strings.TrimSpace(s)
 		} else if _, present := fakeipCfg["inet6_range"]; !present && fakeipEnabled {
+			inet6Range = ""
+		}
+		// Safety net: if IPv6 is disabled/unavailable on this network, drop FakeIP IPv6 range
+		// so Android apps do not attempt unreachable IPv6 connections for domestic direct sites.
+		if !opts.IPv6 {
 			inet6Range = ""
 		}
 		// Safety net: if both ranges were omitted/cleared, keep IPv4 FakeIP default so sing-box stays valid
@@ -666,6 +682,14 @@ func CompileToSingBox114WithMeta(rawConfig map[string]any, baseDir string, platf
 	}
 
 	dnsRules := []map[string]any{}
+	if !opts.IPv6 {
+		// Return empty NOERROR for AAAA so apps immediately use IPv4 on IPv4-only networks
+		dnsRules = append(dnsRules, map[string]any{
+			"query_type": []string{"AAAA"},
+			"action":     "predefined",
+			"rcode":      "NOERROR",
+		})
+	}
 	if fakeipEnabled && fakeipExclude != nil {
 		ex := map[string]any{"server": directDNSTag}
 		for _, k := range []string{"domain", "domain_suffix", "domain_keyword", "domain_regex", "rule_set"} {
@@ -774,6 +798,20 @@ func CompileToSingBox114WithMeta(rawConfig map[string]any, baseDir string, platf
 			for _, k := range []string{"enabled", "notice", "sniff", "sniff_override_destination", "sniff_override_rules", "domain_strategy"} {
 				delete(clean, k)
 			}
+			// Strip IPv6 TUN address when IPv6 is disabled or physical network has no IPv6 route
+			if typ == "tun" && !opts.IPv6 {
+				if addrs := toStrSlice(clean["address"]); len(addrs) > 0 {
+					v4Addrs := make([]string, 0, len(addrs))
+					for _, a := range addrs {
+						if !strings.Contains(a, ":") {
+							v4Addrs = append(v4Addrs, a)
+						}
+					}
+					if len(v4Addrs) > 0 {
+						clean["address"] = v4Addrs
+					}
+				}
+			}
 			// Inject Android package whitelist/blacklist onto tun inbound
 			if typ == "tun" && platform == "android" && pkgCfg != nil {
 				mode, _ := pkgCfg["mode"].(string)
@@ -800,7 +838,14 @@ func CompileToSingBox114WithMeta(rawConfig map[string]any, baseDir string, platf
 		if platform == "win" || platform == "mac" {
 			delete(routeMap, "default_mark")
 		}
-		routeMap["default_domain_resolver"] = directDNSTag
+		resolveStrategy := "prefer_ipv4"
+		if !opts.IPv6 {
+			resolveStrategy = "ipv4_only"
+		}
+		routeMap["default_domain_resolver"] = map[string]any{
+			"server":   directDNSTag,
+			"strategy": resolveStrategy,
+		}
 
 		if rawRS, ok := routeMap["rule_set"].([]any); ok {
 			rsOut := make([]any, 0, len(rawRS))
