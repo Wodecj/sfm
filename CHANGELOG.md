@@ -1,5 +1,12 @@
 # 更新日志（Changelog）
 
+## [v20261225.2] - 修复配套 APK 版本号长期停留在 20261223.4 (100) 的构建问题
+
+- **修复配套 APK `versionName` / `versionCode` 未跟随发版更新（[AndroidManifest.xml](android-app/AndroidManifest.xml)、[build-apk.sh](android-app/build-apk.sh)）**：
+  - 根因：`AndroidManifest.xml` 中写死了 `versionName="20261223.4"` 与 `versionCode="100"`，而 `aapt2 link` 未传 `--replace-version`，导致历次构建的 `SFM-*.apk` 内部版本始终被清单文件覆盖为 `20261223.4 (100)`。
+  - 修复：移除清单中的硬编码版本号、`aapt2 link` 增加 `--replace-version`，并在构建脚本末尾新增 `aapt2 dump badging` 强校验（不匹配直接失败），本版 APK 正确输出 **`20261225.2`（`versionCode: 130`）**。
+  - 同步在 [app.test.mjs](tests/app.test.mjs) 添加防回归断言。
+
 ## [v20261225.1] - 完成审计改进项 #9～#19（引用联动、安全与可复现构建、Vite 6 零漏洞、后台省电）
 
 - **出站组改名引用联动与重名校验（[api_box.go](daemon/api_box.go)）**：重命名 `selector`/`urltest` 策略组时自动同步更新 `route.final`、`route.rules`（含嵌套）、其他策略组 `outbounds`/`default`、`rule_set.download_detour` 和 `dns.servers.detour`；添加/编辑 DNS 服务器与出站组时拒绝重复 `tag`，避免破坏排序。

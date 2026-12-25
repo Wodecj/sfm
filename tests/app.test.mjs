@@ -11,6 +11,7 @@ const ROOT = path.resolve(__dirname, '..');
 test('open-source Android companion app targets SDK 35 with loopback-only cleartext and native Photo Picker', () => {
   const manifest = fs.readFileSync(path.join(ROOT, 'android-app/AndroidManifest.xml'), 'utf8');
   assert.match(manifest, /package="webapp\.shenmi"/);
+  assert.doesNotMatch(manifest, /android:version(Code|Name)=/, 'must not hardcode versionCode/versionName in AndroidManifest.xml');
   assert.match(manifest, /android:targetSdkVersion="35"/);
   assert.match(manifest, /android:networkSecurityConfig="@xml\/network_security_config"/);
   assert.doesNotMatch(manifest, /usesCleartextTraffic="true"/, 'must scope cleartext to loopback via network_security_config');
@@ -30,6 +31,10 @@ test('open-source Android companion app targets SDK 35 with loopback-only cleart
     'applySystemBarAppearance must run after setContentView so DecorView is initialized'
   );
   assert.doesNotMatch(java, /window\.getInsetsController\(\)/, 'use decor.getWindowInsetsController() with null guard');
+
+  const buildSh = fs.readFileSync(path.join(ROOT, 'android-app/build-apk.sh'), 'utf8');
+  assert.match(buildSh, /--replace-version/, 'build-apk.sh must pass --replace-version to aapt2 link');
+  assert.match(buildSh, /aapt2"\s+dump\s+badging/, 'build-apk.sh must verify actual APK versionCode/versionName');
 });
 
 test('built open-source APK (when present in dist/) is valid and embedded in module ZIP', () => {

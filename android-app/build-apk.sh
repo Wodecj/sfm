@@ -36,10 +36,11 @@ echo "  platform:    ${PLATFORM_JAR}"
 # 1. Compile XML resources with aapt2
 "${BUILD_TOOLS}/aapt2" compile --dir "${SCRIPT_DIR}/res" -o "${BUILD_DIR}/res.zip"
 
-# 2. Link resources + manifest and generate R.java
+# 2. Link resources + manifest and generate R.java (--replace-version guarantees manifest values never shadow version.json)
 "${BUILD_TOOLS}/aapt2" link \
   -I "${PLATFORM_JAR}" \
   --manifest "${SCRIPT_DIR}/AndroidManifest.xml" \
+  --replace-version \
   --version-code "${VERSION_CODE}" \
   --version-name "${VERSION_NAME}" \
   --min-sdk-version 21 \
@@ -96,5 +97,9 @@ fi
   "${BUILD_DIR}/aligned.apk"
 
 "${BUILD_TOOLS}/apksigner" verify --verbose "${OUT_APK}" >/dev/null
+BADGING="$("${BUILD_TOOLS}/aapt2" dump badging "${OUT_APK}" | head -n 1)"
+echo "  badging:     ${BADGING}"
+echo "${BADGING}" | grep -qF "versionCode='${VERSION_CODE}'" || { echo "ERROR: APK versionCode mismatch: ${BADGING}" >&2; exit 1; }
+echo "${BADGING}" | grep -qF "versionName='${VERSION_NAME}'" || { echo "ERROR: APK versionName mismatch: ${BADGING}" >&2; exit 1; }
 rm -rf "${BUILD_DIR}"
 echo "Built & signed APK: ${OUT_APK} ($(wc -c < "${OUT_APK}") bytes)"
