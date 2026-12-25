@@ -1,5 +1,16 @@
 # 更新日志（Changelog）
 
+## [v20261225.3] - 新增完整升级预构建校验与自动回退机制（含重启后延迟升级回退）
+
+- **完整升级备份与原子切换（[customize.sh](module/customize.sh)）**：
+  - 备份时间戳由分钟级升级为**秒级唯一目录**（`YYYYMMDDHHMMSS`，同秒冲突自动追加 `-1`/`-2`），杜绝重复刷入时备份目录互相覆盖污染。
+  - **改为预构建 + 校验 + 原子 `mv` 切换**：先在临时目录 `/data/adb/sfm.stage.$$` 完成新文件拷贝、保留旧版 `singBox`（新核心写入 `singBox.new`）、全量拷贝全部用户数据（`ProxyProviders/`、`RuleProviders/`、`Dashboard/`、`src/FileProviders/`、`src/maho-bg/`、`src/log/`、`box.json` 与各类 `.db`/`yaml`）及权限设置，并校验 `sfm-daemon --version` 与关键配置完整性；任意步骤失败（如空间不足）直接删除临时目录并中止，**原 `/data/adb/sfm` 零改动**。
+  - 通过原子目录重命名将**完整的旧版 `/data/adb/sfm`（含 `singBox`、`sfm-daemon`、全部用户配置与自定义文件）**快照至 `/data/adb/sfm.old/<timestamp>`，并写入 `.sfm-backup-complete` 标记与 `.sfm-old-module.prop`。
+- **升级失败自动完整回退（[customize.sh](module/customize.sh)、[service.sh](module/service.sh)）**：
+  - **立即重启升级**：启动新版本后轮询进程存活与本机回环 HTTP 健康状态（最多 10 秒）；若启动失败、退出或健康检查未通过，自动停止故障进程、保存故障日志至 `/data/adb/sfm/src/log/upgrade-failed.log`、原子回退全部旧版数据目录、重启旧版后端，并调用 `abort` 让 Magisk/KSU/APatch 自动丢弃 `modules_update` 中的新模块；同时通过 `EXIT` trap 兜底异常中断，并将配套 App 更新延后至后端健康检查通过后执行。
+  - **「下次启动时更新」延迟回退**：写入 `.pending_upgrade` 标记；下次开机 `service.sh` 验证新 `sfm-daemon` 存活与 HTTP 就绪，若缺失、无权限或启动失败，自动回退旧版数据目录与 `module.prop`、保存 `upgrade-failed.log` 并拉起旧版后端，仅在确认健康后才清理标记并保留最近 2 份有效备份。
+- **补充回归测试（[module.test.mjs](tests/module.test.mjs)）**：新增静态约束与 Unix/CI 实测 POSIX `sh` 行为测试（覆盖延迟升级开机回退、备份目录防碰撞与 `stage_upgrade` 全量保留验证）。
+
 ## [v20261225.2] - 修复配套 APK 版本号长期停留在 20261223.4 (100) 的构建问题
 
 - **修复配套 APK `versionName` / `versionCode` 未跟随发版更新（[AndroidManifest.xml](android-app/AndroidManifest.xml)、[build-apk.sh](android-app/build-apk.sh)）**：

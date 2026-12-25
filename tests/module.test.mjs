@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +54,15 @@ test('customize.sh is de-Termuxified, fixes P0 bugs, and drops 7777 permissions'
   assert.match(sh, /set_perm "\$\{DATADIR\}\/src\/config\.yaml" 0 0 0600/, 'config.yaml should be 0600');
   assert.match(sh, /grep -Eq "\^\$1\[\[:space:\]\]"/, 'must match exact Android package name');
   assert.match(sh, /tail -n \+3/, 'customize.sh must prune old sfm.old backups');
+  assert.match(sh, /date "\+%Y%m%d%H%M%S"/, 'backup timestamp must use second precision');
+  assert.match(sh, /stage_upgrade/, 'customize.sh must stage and verify upgrade before swap');
+  assert.match(sh, /rollback_upgrade/, 'customize.sh must implement full rollback on upgrade failure');
+  assert.match(sh, /trap sfm_on_exit EXIT/, 'customize.sh must roll back on abnormal exit after swap');
+  assert.match(sh, /\.sfm-backup-complete/, 'customize.sh must mark backup completeness');
+  assert.match(sh, /\.pending_upgrade/, 'customize.sh must write deferred boot verification marker');
+  assert.match(sh, /upgrade-failed\.log/, 'customize.sh must preserve failed upgrade run.log');
+  assert.match(sh, /cp -pf "\$\{DATADIR\}\/singBox" "\$\{STAGE_DIR\}\/singBox"/, 'must preserve existing singBox binary');
+  assert.doesNotMatch(sh, /\[ "\$base_item" = "singBox" \] && continue/, 'backup must include singBox binary');
 });
 
 test('service.sh is de-Termuxified, ensures LOGDIR, and launches sfm-daemon', () => {
@@ -65,6 +76,147 @@ test('service.sh is de-Termuxified, ensures LOGDIR, and launches sfm-daemon', ()
   assert.doesNotMatch(sh, /\/data\/adb\/sfm\/bundle|\$\{DATADIR\}\/bundle/, 'service.sh must not launch legacy Node bundle');
   assert.match(sh, /mkdir -p "\$\{LOGDIR\}"/, 'service.sh must ensure LOGDIR exists before redirecting stderr');
   assert.match(sh, /DAEMON_BIN="\$\{DATADIR\}\/sfm-daemon"/, 'service.sh must launch pure-Go sfm-daemon');
+  assert.match(sh, /rollback_pending_upgrade/, 'service.sh must support boot-time rollback for deferred upgrades');
+  assert.match(sh, /\.pending_upgrade/, 'service.sh must check .pending_upgrade marker');
+  assert.match(sh, /upgrade-failed\.log/, 'service.sh must preserve failed upgrade run.log');
+  assert.match(sh, /tail -n \+3/, 'service.sh must prune old sfm.old backups after healthy boot');
+});
+
+test('upgrade staging, rollback, and deferred boot rollback work under POSIX sh', (t) => {
+  const shCheck = spawnSync('sh', ['-c', 'command -v awk >/dev/null && command -v sort >/dev/null'], { stdio: 'ignore' });
+  if (shCheck.status !== 0 || process.platform === 'win32') {
+    t.skip('POSIX sh behavioral test runs on Unix/CI');
+    return;
+  }
+
+  // Syntax check real module scripts
+  execFileSync('sh', ['-n', path.join(ROOT, 'module/customize.sh')]);
+  execFileSync('sh', ['-n', path.join(ROOT, 'module/service.sh')]);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sfm-rollback-test-'));
+  try {
+    const datadir = path.join(tmp, 'sfm');
+    const modOld = path.join(tmp, 'mod-old');
+    const modNew = path.join(tmp, 'mod-new');
+    fs.mkdirSync(path.join(datadir, 'ProxyProviders'), { recursive: true });
+    fs.mkdirSync(path.join(datadir, 'RuleProviders'), { recursive: true });
+    fs.mkdirSync(path.join(datadir, 'Dashboard'), { recursive: true });
+    fs.mkdirSync(path.join(datadir, 'src', 'FileProviders'), { recursive: true });
+    fs.mkdirSync(path.join(datadir, 'src', 'maho-bg'), { recursive: true });
+    fs.mkdirSync(path.join(datadir, 'src', 'log'), { recursive: true });
+    fs.mkdirSync(modOld, { recursive: true });
+    fs.mkdirSync(path.join(modNew, 'sfm', 'src'), { recursive: true });
+
+    // Seed old working version with user data + custom file
+    fs.writeFileSync(path.join(datadir, 'singBox'), '#!/bin/sh\necho old-singbox\n', { mode: 0o755 });
+    fs.writeFileSync(
+      path.join(datadir, 'sfm-daemon'),
+      `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "sfm-daemon old"; exit 0; fi\ntouch "${path.join(datadir, 'old-started')}"\nexit 0\n`,
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(path.join(datadir, 'box.json'), '{"ok":"old-box"}');
+    fs.writeFileSync(path.join(datadir, 'ProxyProviders', 'sub.yaml'), 'old-sub');
+    fs.writeFileSync(path.join(datadir, 'RuleProviders', 'custom.srs'), 'old-rule');
+    fs.writeFileSync(path.join(datadir, 'Dashboard', 'index.html'), 'old-dash');
+    fs.writeFileSync(path.join(datadir, 'src', 'config.yaml'), 'bindHost: 192.0.2.1\nauthorizationKey: secret\n');
+    fs.writeFileSync(path.join(datadir, 'src', 'maho-bg', 'meta.json'), '{"bg":true}');
+    fs.writeFileSync(path.join(datadir, 'src', 'custom-user-file.txt'), 'keep-me-on-rollback');
+    fs.writeFileSync(path.join(datadir, 'src', 'appLabels.json'), '{}');
+    fs.writeFileSync(path.join(datadir, 'src', 'modulePath'), `${modOld}\n`);
+    fs.writeFileSync(path.join(modOld, 'module.prop'), 'id=SingBox_For_Magisk\nversion=20261225.2\nversionCode=30\n');
+
+    // Seed incoming broken new version (passes --version but crashes on boot)
+    fs.writeFileSync(path.join(modNew, 'sfm', 'singBox'), '#!/bin/sh\necho new-singbox\n', { mode: 0o755 });
+    fs.writeFileSync(
+      path.join(modNew, 'sfm', 'sfm-daemon'),
+      '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "sfm-daemon new"; exit 0; fi\necho "fatal boom" >&2\nexit 1\n',
+      { mode: 0o755 }
+    );
+
+    // 1) Test service.sh boot-time rollback for deferred upgrade
+    const backupDir = path.join(`${datadir}.old`, '20261225173000');
+    fs.mkdirSync(path.dirname(backupDir), { recursive: true });
+    fs.cpSync(datadir, backupDir, { recursive: true });
+    fs.writeFileSync(path.join(backupDir, '.sfm-backup-complete'), 'complete=1\n');
+    fs.writeFileSync(path.join(backupDir, '.sfm-old-module.prop'), 'id=SingBox_For_Magisk\nversion=20261225.2\nversionCode=30\n');
+
+    // Simulate swapped broken new version + .pending_upgrade
+    fs.writeFileSync(path.join(datadir, 'sfm-daemon'), '#!/bin/sh\necho "new crash" >&2\nexit 1\n', { mode: 0o755 });
+    fs.rmSync(path.join(datadir, 'src', 'custom-user-file.txt'));
+    fs.writeFileSync(path.join(datadir, '.pending_upgrade'), `backup_dir=${backupDir}\nmodule_path=${modOld}\n`);
+    fs.writeFileSync(path.join(modOld, 'module.prop'), 'id=SingBox_For_Magisk\nversion=20261225.3\nversionCode=31\n');
+
+    // Patch DATADIR and avoid killing unrelated processes during test
+    const serviceSrc = fs.readFileSync(path.join(ROOT, 'module/service.sh'), 'utf8')
+      .replace('DATADIR="/data/adb/sfm"', `DATADIR="${datadir}"`)
+      .replaceAll('pidof sfm-daemon', 'test -n "$FAKE_ALIVE" && echo 999999')
+      .replace(/kill "\$pid"/g, 'true')
+      .replace(/kill -9 "\$pid"/g, 'true')
+      .replace('nohup "${DAEMON_BIN}" --dir "${DATADIR}" >/dev/null 2>"${LOGDIR}/run.log" &', '"${DAEMON_BIN}" --dir "${DATADIR}" >/dev/null 2>"${LOGDIR}/run.log"');
+    const testService = path.join(modOld, 'service.sh');
+    fs.writeFileSync(testService, serviceSrc, { mode: 0o755 });
+
+    // Run deferred-upgrade verification; new daemon exits 1 so service.sh must roll back
+    execFileSync('sh', [testService], { stdio: 'pipe' });
+
+    // Verify full rollback restored every old file, custom file, module.prop, and saved failure log
+    assert.equal(fs.existsSync(path.join(datadir, '.pending_upgrade')), false, '.pending_upgrade must be cleared');
+    assert.equal(fs.readFileSync(path.join(datadir, 'src', 'custom-user-file.txt'), 'utf8'), 'keep-me-on-rollback');
+    assert.match(fs.readFileSync(path.join(datadir, 'sfm-daemon'), 'utf8'), /sfm-daemon old/);
+    assert.match(fs.readFileSync(path.join(datadir, 'singBox'), 'utf8'), /old-singbox/);
+    assert.match(fs.readFileSync(path.join(datadir, 'src', 'log', 'upgrade-failed.log'), 'utf8'), /new crash/);
+    const rolledProp = fs.readFileSync(path.join(modOld, 'module.prop'), 'utf8');
+    assert.match(rolledProp, /^version=20261225\.2$/m, 'module.prop must roll back to pre-upgrade version');
+    assert.match(rolledProp, /\[新版本启动失败已自动回退\]/, 'module.prop description must indicate automatic rollback');
+    assert.ok(fs.existsSync(path.join(datadir, 'old-started')), 'restored old daemon must be restarted after rollback');
+
+    // 2) Test customize.sh make_backup_dir collision safety & stage_upgrade preserving singBox + user data
+    const cust = fs.readFileSync(path.join(ROOT, 'module/customize.sh'), 'utf8');
+    const helpersStart = cust.indexOf('copy_tree_contents() {');
+    const helpersEnd = cust.indexOf('if [ -d "${DATADIR}" ]; then');
+    assert.ok(helpersStart > 0 && helpersEnd > helpersStart, 'customize.sh helper functions must exist');
+    const harness = [
+      '#!/bin/sh',
+      `DATADIR="${datadir}"`,
+      `BACKUP_ROOT="${datadir}.old"`,
+      `MODPATH="${modNew}"`,
+      'TIMESTAMP="20261225180000"',
+      'BOXPATH=""',
+      'STAGE_DIR=""',
+      'BACKUP_DIR=""',
+      'UPGRADE_SWAPPED=0',
+      'UPGRADE_COMMITTED=0',
+      'UPGRADE_ROLLED_BACK=0',
+      `OLD_MODULEPATH="${modOld}"`,
+      'ui_print() { :; }',
+      'abort() { echo "ABORT:$1" >&2; exit 1; }',
+      'set_perm() { chmod "$4" "$1"; }',
+      'set_perm_recursive() { find "$1" -type d -exec chmod "$4" {} +; find "$1" -type f -exec chmod "$5" {} +; }',
+      'is_maho_running() { return 1; }',
+      'kill_maho() { :; }',
+      cust.slice(helpersStart, helpersEnd).replace('"${BOXPATH}" sort', 'sort'),
+      'b1=$(make_backup_dir); mkdir -p "$b1"',
+      'b2=$(make_backup_dir); mkdir -p "$b2"',
+      '[ "$b1" != "$b2" ] || abort "backup dirs collided"',
+      'stage_upgrade || abort "stage_upgrade failed"',
+      'trap - EXIT',
+      'printf "%s" "$STAGE_DIR" > "' + path.join(tmp, 'stage_path') + '"',
+    ].join('\n');
+    const harnessPath = path.join(tmp, 'harness.sh');
+    fs.writeFileSync(harnessPath, harness, { mode: 0o755 });
+    execFileSync('sh', [harnessPath], { stdio: 'pipe' });
+
+    const stageDir = fs.readFileSync(path.join(tmp, 'stage_path'), 'utf8').trim();
+    assert.match(fs.readFileSync(path.join(stageDir, 'singBox'), 'utf8'), /old-singbox/, 'old singBox must be preserved');
+    assert.match(fs.readFileSync(path.join(stageDir, 'singBox.new'), 'utf8'), /new-singbox/, 'new singBox must be staged as singBox.new');
+    assert.equal(fs.readFileSync(path.join(stageDir, 'ProxyProviders', 'sub.yaml'), 'utf8'), 'old-sub', 'non-json provider files must be preserved');
+    assert.equal(fs.readFileSync(path.join(stageDir, 'RuleProviders', 'custom.srs'), 'utf8'), 'old-rule');
+    assert.equal(fs.readFileSync(path.join(stageDir, 'Dashboard', 'index.html'), 'utf8'), 'old-dash');
+    assert.equal(fs.readFileSync(path.join(stageDir, 'src', 'maho-bg', 'meta.json'), 'utf8'), '{"bg":true}');
+    assert.match(fs.readFileSync(path.join(stageDir, 'sfm-daemon'), 'utf8'), /sfm-daemon new/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('baseConfig.yaml replaces dead 404/v4 rule_set URLs and uses non-free-data default', () => {

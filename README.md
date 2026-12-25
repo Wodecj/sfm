@@ -2,7 +2,7 @@
 
 SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置、管理面板源码、后端补丁流水线与自动化测试/发布流程全部纳入 Git 版本管理，提供可持续维护的社区版本。
 
-当前最新版本：**[v20261225.2（修复配套 APK 版本号 + 完成全部审计项 #1～#19 + Vite 6 零漏洞 + 纯 Go 守护进程）](https://github.com/Wodecj/sfm/releases/tag/v20261225.2)**
+当前最新版本：**[v20261225.3（完整升级预构建与失败自动回退 + 修复 APK 版本号 + 全部审计项 #1～#19）](https://github.com/Wodecj/sfm/releases/tag/v20261225.3)**
 
 完整版本变动见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -40,8 +40,8 @@ SingBox For Magisk 原作者为 Puer_Nya。本仓库将 SFM 的脚本、配置�
 
 | 当前情况 | 下载及操作 |
 | --- | --- |
-| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261225.2.zip](https://github.com/Wodecj/sfm/releases/download/v20261225.2/SFM-20261225.2.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
-| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261225.2.apk](https://github.com/Wodecj/sfm/releases/download/v20261225.2/SFM-20261225.2.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
+| 首次安装 / 完整升级（推荐） | 下载 [SFM-20261225.3.zip](https://github.com/Wodecj/sfm/releases/download/v20261225.3/SFM-20261225.3.zip)，在 Magisk / KernelSU / APatch 中覆盖刷入（或已装 `v20261223.2+` 直接在模块列表点「更新」）。 |
+| 单独更新配套 App（开源 `targetSdk=35`） | 下载 [SFM-20261225.3.apk](https://github.com/Wodecj/sfm/releases/download/v20261225.3/SFM-20261225.3.apk)（首次从旧壳切换时需先卸载旧版 `神秘` App）。 |
 | 只需要 P0 基础脚本/规则源修复（保留原版后端） | 下载 [SFM-20261223.zip](https://github.com/Wodecj/sfm/releases/download/v20261223/SFM-20261223.zip)。 |
 
 > 自 `v20261225` 起，已移除与新版独立 Vue 3 前端不兼容的旧版单步 `.sh` 面板脚本，请直接使用 Magisk / KSU / APatch 在线「更新」或覆盖刷入 `SFM-*.zip`（自动保留全部配置、订阅和背景，并自动清理旧备份，仅保留最近 2 份）。
@@ -84,6 +84,7 @@ npm test
 
 版本号采用 `vYYYYMMDD` 及当日修订号 `vYYYYMMDD.1`、`vYYYYMMDD.2`。
 
+- [v20261225.3 新增完整升级预构建校验与自动回退机制（含重启后延迟升级回退）](https://github.com/Wodecj/sfm/releases/tag/v20261225.3)
 - [v20261225.2 修复配套 APK 版本号长期停留在 20261223.4 (100) 的构建问题](https://github.com/Wodecj/sfm/releases/tag/v20261225.2)
 - [v20261225.1 完成审计改进项 #9～#19（引用联动、安全与可复现构建、Vite 6 零漏洞、后台省电）](https://github.com/Wodecj/sfm/releases/tag/v20261225.1)
 - [v20261225 稳定性与安全加固（修复 #1～#8）及精简遗留冗余代码](https://github.com/Wodecj/sfm/releases/tag/v20261225)
