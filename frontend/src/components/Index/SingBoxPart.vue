@@ -6,13 +6,16 @@ import pfetch from 'pfetch'
 import { socketState, startWS, stopWS, connections, mem, upDiff, downDiff } from '../ClashWS.js'
 import { CommonChecker } from '../FetchErrorChecker.js'
 import { unitConversion } from '../UnitConversion.js'
+import QuickNodeSelector from './QuickNodeSelector.vue'
 
 const nfetch = new pfetch( { baseUrl: '/api/', headers: { authorization: window.localStorage.getItem( 'key' ) } } )
 const showSpeed = ref( window.localStorage.getItem( 'showSpeed' ) === 'true' )
+const showQuickNodes = ref( window.localStorage.getItem( 'showQuickNodes' ) !== 'false' )
 const { push } = useRouter()
 let abortFlag = false
 let pollTimer = null
 let onVis = null
+let onToggleQuick = null
 const singBoxStatus = reactive({
   status: '正在初始化',
   pid: null,
@@ -20,6 +23,8 @@ const singBoxStatus = reactive({
   apMode: false,
   port: 0,
   secret: '',
+  tls: false,
+  sni: '',
   cpu: 0
 })
 let lastStatus = {
@@ -29,6 +34,8 @@ let lastStatus = {
   apMode: false,
   port: 0,
   secret: '',
+  tls: false,
+  sni: '',
   cpu: 0
 }
 
@@ -55,6 +62,8 @@ const setNotWorkingStatus = () => {
   singBoxStatus.apMode = false
   singBoxStatus.port = 0
   singBoxStatus.secret = ''
+  singBoxStatus.tls = false
+  singBoxStatus.sni = ''
   singBoxStatus.cpu = 0
 }
 
@@ -73,7 +82,7 @@ const controller = async method => {
     break
   }
   return nfetch.post( 'kernel', { method } )
-  .catch( () => { lastStatus = { status: '', pid: null, workMode: '', apMode: false, port: 0, secret: '', cpu: 0 } } )
+  .catch( () => { lastStatus = { status: '', pid: null, workMode: '', apMode: false, port: 0, secret: '', tls: false, sni: '', cpu: 0 } } )
 }
 
 onMounted( () => {
@@ -92,12 +101,12 @@ onMounted( () => {
       if ( ! socketState ) startWS( port, secret, tls, sni )
       return data
     }, e => CommonChecker( e, push ) )
-    .then( ({ status, pid, workMode, apMode, port, secret, cpu }) => {
-      if ( checkThem( lastStatus, { status, pid, workMode, apMode, port, secret, cpu } ) ) return false
-      lastStatus = { status, pid, workMode, apMode, port, secret, cpu }
+    .then( ({ status, pid, workMode, apMode, port, secret, tls = false, sni = '', cpu }) => {
+      if ( checkThem( lastStatus, { status, pid, workMode, apMode, port, secret, tls, sni, cpu } ) ) return false
+      lastStatus = { status, pid, workMode, apMode, port, secret, tls, sni, cpu }
       if ( status === 'working' ) {
         singBoxStatus.status = '正在工作'
-        return changeThem( { pid, workMode, apMode, port, secret, cpu }, singBoxStatus )
+        return changeThem( { pid, workMode, apMode, port, secret, tls, sni, cpu }, singBoxStatus )
       }
       switch( status ) {
       case 'starting':
@@ -135,6 +144,11 @@ onMounted( () => {
       intervalFunc()
     }
   }
+  onToggleQuick = () => {
+    showQuickNodes.value = window.localStorage.getItem( 'showQuickNodes' ) !== 'false'
+  }
+  window.addEventListener( 'sfm-quick-nodes-toggle', onToggleQuick )
+  window.addEventListener( 'storage', onToggleQuick )
   document.addEventListener( 'visibilitychange', onVis )
   intervallFunc()
 } )
@@ -143,6 +157,10 @@ onBeforeUnmount( () => {
   abortFlag = true
   clearTimeout( pollTimer )
   if ( onVis ) document.removeEventListener( 'visibilitychange', onVis )
+  if ( onToggleQuick ) {
+    window.removeEventListener( 'sfm-quick-nodes-toggle', onToggleQuick )
+    window.removeEventListener( 'storage', onToggleQuick )
+  }
 } )
 
 </script>
@@ -150,20 +168,29 @@ onBeforeUnmount( () => {
 <template>
   <div class="outside">
     <div class="img_box"><img src="/maho.gif" alt=""></div>
-    <div class="statusbar">
-      <p>核心{{singBoxStatus.status}}喵</p>
-      <template v-if="singBoxStatus.status === '正在工作'">
-        <p>代理方案：{{singBoxStatus.workMode}}</p>
-        <p>核心内存占用：{{memory}}</p>
-        <p v-show="singBoxStatus.cpu !== ''">核心 CPU 占用率：{{singBoxStatus.cpu}}%</p>
-        <p v-show="showSpeed">
-          <span>↑ {{up}}/s</span>
-          <span class="transparent">喵</span>
-          <span>↓ {{down}}/s</span>
-        </p>
-        <p>活跃连接数：{{connections}}</p>
-        <p v-show="singBoxStatus.apMode === true">热点模式已开启</p>
-      </template>
+    <div class="center-col">
+      <div class="statusbar">
+        <p>核心{{singBoxStatus.status}}喵</p>
+        <template v-if="singBoxStatus.status === '正在工作'">
+          <p>代理方案：{{singBoxStatus.workMode}}</p>
+          <p>核心内存占用：{{memory}}</p>
+          <p v-show="singBoxStatus.cpu !== ''">核心 CPU 占用率：{{singBoxStatus.cpu}}%</p>
+          <p v-show="showSpeed">
+            <span>↑ {{up}}/s</span>
+            <span class="transparent">喵</span>
+            <span>↓ {{down}}/s</span>
+          </p>
+          <p>活跃连接数：{{connections}}</p>
+          <p v-show="singBoxStatus.apMode === true">热点模式已开启</p>
+        </template>
+      </div>
+      <QuickNodeSelector
+        v-if="showQuickNodes && singBoxStatus.status === '正在工作' && singBoxStatus.port > 0"
+        :port="singBoxStatus.port"
+        :secret="singBoxStatus.secret"
+        :tls="singBoxStatus.tls"
+        :sni="singBoxStatus.sni"
+      />
     </div>
     <div class="controller">
       <button v-if="singBoxStatus.status === '正在工作'" @click="controller( 'stop' )">关闭核心</button>
@@ -197,6 +224,13 @@ onBeforeUnmount( () => {
     @media screen and ( orientation: portrait ) {
       box-shadow: 0 0 3vh 1vh var( --focus-color-aa );
     }
+  }
+  .center-col {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
   }
   .statusbar {
     display: flex;

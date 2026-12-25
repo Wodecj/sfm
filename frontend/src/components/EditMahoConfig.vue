@@ -29,12 +29,17 @@ const tempConfig = reactive({
   },
   immediateProtect: false,
   ipv6: false,
-  showSpeed: `${window.localStorage.getItem( 'showSpeed' )}` === 'true'
+  showSpeed: `${window.localStorage.getItem( 'showSpeed' )}` === 'true',
+  showQuickNodes: window.localStorage.getItem( 'showQuickNodes' ) !== 'false'
 })
 const version = ref( '' )
 const bindHostOpts = reactive( [ { title: '仅本机', value: '127.0.0.1' }, { title: '任意来源', value: '0.0.0.0' } ] )
 
 watchEffect(() => void window.localStorage.setItem( 'showSpeed', tempConfig.showSpeed ) )
+watchEffect(() => {
+  window.localStorage.setItem( 'showQuickNodes', String( tempConfig.showQuickNodes ) )
+  window.dispatchEvent( new Event( 'sfm-quick-nodes-toggle' ) )
+})
 
 const parseConfig = ( config = {} ) => {
   if ( config.apMode instanceof Object ) {
@@ -129,6 +134,7 @@ await getConfig()
       <CheckboxVue name="immediate-protect" label="核心启动时立即守护" :action="setImmediateProtect" v-model="tempConfig.immediateProtect" />
       <CheckboxVue name="ipv6" label="开启 ipv6" :action="setIPV6" v-model="tempConfig.ipv6" />
       <CheckboxVue name="show-speed" label="面板显示速率" v-model="tempConfig.showSpeed" />
+      <CheckboxVue name="show-quick-nodes" label="首页显示快捷节点" v-model="tempConfig.showQuickNodes" />
       <ButtonVue name="reload-base-config" label="重载核心配置" :action="reloadBaseConfig" />
       <ButtonVue name="create-shared-base-config" label="生成脱敏核心配置" :action="createSharedBaseConfig" />
       <div class="item">后端版本：{{ version }}</div>

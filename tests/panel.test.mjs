@@ -68,3 +68,37 @@ test('frontend/public/Initialization.js handles modern, unknown WebView, old, an
   assert.match(runWith({ ua: 'Mozilla/5.0 Chrome/90.0.0.0 Safari/537.36', confirmVal: true }).confirmed, /请升级您的浏览器/);
   assert.throws(() => runWith({ ua: 'Trident/7.0', ie: true }), /IE/);
 });
+
+test('QuickNodeSelector supports search, recent, sorting, speedtest, auto-close, theme sync, and toggle', () => {
+  const qn = fs.readFileSync(path.join(ROOT, 'frontend/src/components/Index/QuickNodeSelector.vue'), 'utf8');
+  const sing = fs.readFileSync(path.join(ROOT, 'frontend/src/components/Index/SingBoxPart.vue'), 'utf8');
+  const maho = fs.readFileSync(path.join(ROOT, 'frontend/src/components/EditMahoConfig.vue'), 'utf8');
+  const common = fs.readFileSync(path.join(ROOT, 'frontend/src/components/ClashApiPart/CommonFunction.js'), 'utf8');
+
+  // Core features
+  for (const sym of [
+    'sfm.quickNodes.v1',
+    'encodeURIComponent(group)',
+    'searchQuery',
+    'recent',
+    'low',
+    'delay',
+    'name',
+    'default',
+    'speedTestGroup',
+    'closeSheet()',
+    'Teleport to="body"',
+    '--sfm-base',
+    '--sfm-font-scale',
+    '--sfm-font-color',
+    'sfm-custom-color',
+  ]) {
+    assert.ok(qn.includes(sym), `QuickNodeSelector.vue must include ${sym}`);
+  }
+  assert.match(sing, /QuickNodeSelector/, 'SingBoxPart.vue must render QuickNodeSelector');
+  assert.match(sing, /showQuickNodes/, 'SingBoxPart.vue must gate QuickNodeSelector on showQuickNodes');
+  assert.match(maho, /showQuickNodes/, 'EditMahoConfig.vue must provide showQuickNodes toggle');
+  assert.match(maho, /首页显示快捷节点/, 'EditMahoConfig.vue must label the toggle');
+  assert.match(common, /recordQuickRecent/, 'CommonFunction.js must sync recent nodes on switch');
+  assert.match(common, /\/proxies\/\$\{encodeURIComponent\(\s*group\s*\)\}/, 'CommonFunction.js must encodeURIComponent group name');
+});

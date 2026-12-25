@@ -179,6 +179,20 @@ const refreshDelay = async () => {
   }
 }
 
+const recordQuickRecent = ( group, name ) => {
+  try {
+    const raw = window.localStorage.getItem( 'sfm.quickNodes.v1' )
+    const obj = raw ? JSON.parse( raw ) : { group: '', sortBy: 'delay', recent: {} }
+    if ( ! obj.recent || typeof obj.recent !== 'object' ) obj.recent = {}
+    const cur = Array.isArray( obj.recent[ group ] ) ? obj.recent[ group ] : []
+    obj.recent[ group ] = [ name, ...cur.filter( n => n !== name ) ].slice( 0, 10 )
+    window.localStorage.setItem( 'sfm.quickNodes.v1', JSON.stringify( obj ) )
+    window.dispatchEvent( new Event( 'sfm-recent-node' ) )
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const changeSeleted = async ( group, name ) => {
   if ( ! checkCircle( group, name ) ) throw( '这样会导致回环，不允许选择' )
   proxiesObject[ group ].now = name
@@ -192,7 +206,10 @@ const changeSeleted = async ( group, name ) => {
     const { chains, alive } = connectionsObj[ id ]
     if ( alive && chains.indexOf( group ) > -1 ) nfetch.delete( `/connections/${id}` ).catch( e => e )
   }
-  return nfetch.put( `/proxies/${group}`, { name } ).then( refreshDelay, ({ message }) => alert( message ) )
+  return nfetch.put( `/proxies/${encodeURIComponent( group )}`, { name } ).then( () => {
+    recordQuickRecent( group, name )
+    return refreshDelay()
+  }, ({ message }) => alert( message ) )
 }
 
 const testItem = async ( item, url ) => {

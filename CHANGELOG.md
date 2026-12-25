@@ -1,5 +1,18 @@
 # 更新日志（Changelog）
 
+## [v20261225.4] - 首页新增轻量级「快捷节点」区域与底部节点选择面板
+
+- **首页快捷切换卡片（[QuickNodeSelector.vue](frontend/src/components/Index/QuickNodeSelector.vue)、[SingBoxPart.vue](frontend/src/components/Index/SingBoxPart.vue)）**：
+  - 核心运行期间，在首页状态信息与操作按钮之间展示紧凑透明的快捷节点卡片，可直接切换策略组、一键 `⚡ 测速`、查看当前节点与实时延迟，点击卡片打开底部节点面板，无需反复进入「操作核心 → 出站设置」。
+- **底部节点选择面板（参考 Clash Meta 体验）**：
+  - 支持手势下拉或点击遮罩关闭、关键词即时搜索、**全部 / 最近 / 低延迟** 三类筛选、**延迟排序 / 名称排序 / 默认排序**（自动记忆上次所选策略组与排序方式）、一键测速（优先组测速接口并兼容分批单节点测速回退）、当前节点高亮与 `✓` 标记、切换成功自动关闭并清理关联旧连接。
+- **实时同步与完整主题适配（[CommonFunction.js](frontend/src/components/ClashApiPart/CommonFunction.js)）**：
+  - 与原「出站设置」共用同一套 Clash API 与策略组顺序（`GET /api/proxies`），切换节点时双向同步「最近使用」记录并自动定时刷新；修复 `CommonFunction.js` 中策略组名未执行 `encodeURIComponent` 的潜在问题。
+  - 完整适配默认浅/深色主题、自定义背景、卡片/子卡片透明度、自定义字体大小及自定义字体颜色（含 `Teleport` 弹层）。
+- **支持关闭首页快捷节点（[EditMahoConfig.vue](frontend/src/components/EditMahoConfig.vue)）**：
+  - 在「模块设置」新增「首页显示快捷节点」开关（默认开启），关闭后首页隐藏快捷节点区域。
+- **补充回归测试（[panel.test.mjs](tests/panel.test.mjs)）**。
+
 ## [v20261225.3] - 新增完整升级预构建校验与自动回退机制（含重启后延迟升级回退）
 
 - **完整升级备份与原子切换（[customize.sh](module/customize.sh)）**：
