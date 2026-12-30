@@ -15,6 +15,6 @@
 
 1. **检查 `common/urltest/urltest.go` 上下文是否变化**：确认 CI 中 `git apply --check patches/sing-box-unified-delay.patch` 是否通过；若上游重构了 `urlTest()`，请基于新 tag 重新生成补丁。
 2. **检查官方 `go.mod` 的 Go 版本要求**：同步更新 `.github/workflows/ci.yml` 和 `.github/workflows/release.yml` 中的 `setup-go` `go-version`。
-3. **检查官方 `release/DEFAULT_BUILD_TAGS_OTHERS`**：确认跨平台构建 `GOOS=android GOARCH=arm64 CGO_ENABLED=0` 的 tag 列表仍兼容。
+3. **检查官方 `release/DEFAULT_BUILD_TAGS_OTHERS` 与 `release/LDFLAGS`**：确认跨平台构建 `GOOS=android GOARCH=arm64 CGO_ENABLED=0` 的 tag 与 `-ldflags`（如 `-checklinkname=0`）仍兼容。
 4. **验证两种模式**：确认 `SFM_UNIFIED_DELAY=0`（冷连接）与 `SFM_UNIFIED_DELAY=1`（热连接）均正常测速且不破坏节点可用性判断，并通过真实 `sing-box check`。
 5. **如未来官方原生支持 `unified-delay`**：直接切换为官方配置项并移除本补丁与 CI 源码编译步骤，恢复官方 SHA-256 校验原包。

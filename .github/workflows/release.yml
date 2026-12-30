@@ -74,7 +74,8 @@ jobs:
           git apply --check "${GITHUB_WORKSPACE}/patches/sing-box-unified-delay.patch"
           git apply "${GITHUB_WORKSPACE}/patches/sing-box-unified-delay.patch"
           TAGS=$(tr -d '\r\n' < release/DEFAULT_BUILD_TAGS_OTHERS)
-          LDFLAGS="-X 'github.com/sagernet/sing-box/constant.Version=${SB_VER}' -s -w -buildid="
+          LDFLAGS_SHARED=$(tr -d '\r\n' < release/LDFLAGS)
+          LDFLAGS="-X 'github.com/sagernet/sing-box/constant.Version=${SB_VER}' ${LDFLAGS_SHARED} -s -w -buildid="
           mkdir -p "${GITHUB_WORKSPACE}/vendor/sing-box-linux" "${GITHUB_WORKSPACE}/dist"
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags "${TAGS}" -ldflags "${LDFLAGS}" -o "${GITHUB_WORKSPACE}/vendor/sing-box-linux/sing-box" ./cmd/sing-box
           CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -tags "${TAGS}" -ldflags "${LDFLAGS}" -o "${GITHUB_WORKSPACE}/dist/singBox" ./cmd/sing-box
