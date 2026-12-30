@@ -289,3 +289,16 @@ test('built ZIP archive (if present in dist/) has clean entries, UTF-8 names, an
     assert.notEqual(e.mode & 0o7777, 0o7777, `${name} must not have 7777 permissions`);
   }
 });
+
+test('unified-delay patch and maintenance docs are present and valid', () => {
+  const patch = fs.readFileSync(path.join(ROOT, 'patches/sing-box-unified-delay.patch'), 'utf8');
+  assert.match(patch, /common\/urltest\/urltest\.go/, 'patch must target common/urltest/urltest.go');
+  assert.match(patch, /SFM_UNIFIED_DELAY/, 'patch must be gated by SFM_UNIFIED_DELAY env var');
+  assert.match(patch, /net\.ErrClosed/, 'patch must guard against opening a second socket');
+
+  const doc = fs.readFileSync(path.join(ROOT, 'patches/README.md'), 'utf8');
+  assert.match(doc, /升级 `sing-box` 大版本/, 'patches/README.md must document sing-box upgrade checklist');
+
+  const mahoUi = fs.readFileSync(path.join(ROOT, 'frontend/src/components/EditMahoConfig.vue'), 'utf8');
+  assert.match(mahoUi, /unifiedDelay/, 'EditMahoConfig.vue must expose unifiedDelay toggle');
+});

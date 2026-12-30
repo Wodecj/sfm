@@ -1,0 +1,56 @@
+--- a/common/urltest/urltest.go
++++ b/common/urltest/urltest.go
+@@ -7,6 +7,8 @@
+ 	"net"
+ 	"net/http"
+ 	"net/url"
++	"os"
++	"strings"
+ 	"sync"
+ 	"time"
+ 
+@@ -137,9 +139,17 @@
+ 	if err != nil {
+ 		return
+ 	}
++	dialed := false
++	var dialMu sync.Mutex
+ 	client := http.Client{
+ 		Transport: &http.Transport{
+ 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
++				dialMu.Lock()
++				defer dialMu.Unlock()
++				if dialed {
++					return nil, net.ErrClosed
++				}
++				dialed = true
+ 				return instance, nil
+ 			},
+ 			TLSClientConfig: &tls.Config{
+@@ -158,6 +168,25 @@
+ 		return
+ 	}
+ 	resp.Body.Close()
+-	t = uint16(time.Since(start) / time.Millisecond)
++	firstDelay := uint16(time.Since(start) / time.Millisecond)
++	v := strings.TrimSpace(strings.ToLower(os.Getenv("SFM_UNIFIED_DELAY")))
++	if v != "1" && v != "true" && v != "yes" {
++		t = firstDelay
++		return
++	}
++	req2, err2 := http.NewRequestWithContext(ctx, http.MethodHead, link, nil)
++	if err2 != nil {
++		t = firstDelay
++		return
++	}
++	start2 := time.Now()
++	resp2, err2 := client.Do(req2)
++	if err2 != nil {
++		// Target closed keep-alive socket or rejected second probe: fall back to cold RTT.
++		t = firstDelay
++		return
++	}
++	resp2.Body.Close()
++	t = uint16(time.Since(start2) / time.Millisecond)
+ 	return
+ }

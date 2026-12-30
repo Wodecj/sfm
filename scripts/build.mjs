@@ -99,7 +99,22 @@ async function main() {
     }
 
     // Upgrade singBox core binary if singBoxCore is configured in version.json
-    if (meta.singBoxCore) {
+    const patchedSingBox = process.env.SFM_SINGBOX_PATH || path.join(DIST_DIR, 'singBox');
+    if (process.env.SFM_SINGBOX_PATH && !fs.existsSync(patchedSingBox)) {
+      throw new Error(`SFM_SINGBOX_PATH was set but file does not exist: ${patchedSingBox}`);
+    }
+    if (fs.existsSync(patchedSingBox)) {
+      const coreBin = fs.readFileSync(patchedSingBox);
+      entries.set('sfm/singBox', {
+        name: 'sfm/singBox',
+        data: coreBin,
+        isDir: false,
+        mode: 0o100755,
+      });
+      console.log(
+        `Embedded patched SagerNet/sing-box v${meta.singBoxCore?.version || 'custom'} (unified-delay): ${(coreBin.length / 1024 / 1024).toFixed(2)} MiB`
+      );
+    } else if (meta.singBoxCore) {
       const coreArchive = ensureVerifiedDownload(meta.singBoxCore);
       const coreBin = extractFileFromTarGz(coreArchive, meta.singBoxCore.binaryPath);
       entries.set('sfm/singBox', {

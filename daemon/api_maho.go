@@ -102,6 +102,7 @@ func (a *App) handleMaho(w http.ResponseWriter, r *http.Request) {
 			"autoDownGeo":       cfg.AutoDownGeo,
 			"ipv6":              cfg.IPv6,
 			"immediateProtect":  cfg.ImmediateProtect,
+			"unifiedDelay":      cfg.IsUnifiedDelay(),
 			"version":           Version,
 			"moduleVersion":     modVer,
 			"moduleVersionCode": modCode,
@@ -187,6 +188,14 @@ func (a *App) handleMaho(w http.ResponseWriter, r *http.Request) {
 			case "immediateProtect":
 				if b, ok := v.(bool); ok {
 					next.ImmediateProtect = b
+				}
+			case "unifiedDelay":
+				if b, ok := v.(bool); ok {
+					next.UnifiedDelay = boolPtr(b)
+				} else {
+					a.mu.Unlock()
+					writeText(w, http.StatusInternalServerError, "unifiedDelay 类型不合法 喵")
+					return
 				}
 			default:
 				a.mu.Unlock()

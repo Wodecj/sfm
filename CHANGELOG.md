@@ -1,5 +1,17 @@
 # 更新日志（Changelog）
 
+## [v20261230] - 新增真统一延迟测速（对齐 ClashMetaForAndroid）+ 开关 + 全局并发限流 16
+
+- **基于官方 `sing-box v1.14.10` 源码应用轻量 `unified-delay` 补丁（[patches/sing-box-unified-delay.patch](patches/sing-box-unified-delay.patch)、[patches/README.md](patches/README.md)）**：
+  - 仅修改 `common/urltest/urltest.go`：开启时在**同一条 keep-alive 连接**上连续发送两次 `HEAD` 请求，丢弃第一次握手耗时，仅统计第二次纯 RTT，与 `ClashMetaForAndroid`（`unified-delay: true`）测速口径完全一致；若目标不支持连接复用，自动回退返回第一次冷连接延迟，不会误判超时。
+  - GitHub Actions CI/Release 切换为 Go 1.26 + 缓存构建 `linux/amd64` 与 `android/arm64` 核心（[ci.yml](.github/workflows/ci.yml)、[release.yml](.github/workflows/release.yml)、[build.mjs](scripts/build.mjs)）。
+  - **维护提示**：以后升级 `sing-box` 大版本时需同步核对 `patches/sing-box-unified-delay.patch` 与 `patches/README.md` 中的升级检查清单；此时模块内 `sfm/singBox` 不再与官方原包二进制逐字节 SHA-256 相同。
+- **「模块设置」新增「统一延迟测速（对齐 Clash Meta）」开关（默认开启）（[state.go](daemon/state.go)、[api_maho.go](daemon/api_maho.go)、[kernel.go](daemon/kernel.go)、[EditMahoConfig.vue](frontend/src/components/EditMahoConfig.vue)）**：
+  - 默认开启（旧版 `config.yaml` 缺失该字段时自动视为开启），通过 `SFM_UNIFIED_DELAY=1/0` 环境变量传入核心，无需改动 `box.json` 结构；可随时关闭并重启核心切回冷连接测速。
+- **启动自动测速改为全局限流并发 `16`（[clash_proxy.go](daemon/clash_proxy.go)）**：
+  - 将原每订阅独立 `64` 并发（`64 × 订阅数`）收敛为共享信号量 `16`，消除多订阅并发 TLS 握手排队导致的延迟虚高。
+- **补充测试（[daemon_test.go](daemon/daemon_test.go)、[module.test.mjs](tests/module.test.mjs)）**。
+
 ## [v20261225.7] - 修复 Android 下纯 Go 守护进程无法解析域名（`[::1]:53`）导致订阅拉取失败
 
 - **新增 Android DNS 回退解析与系统 CA 证书加载（[android_net.go](daemon/android_net.go)、[main.go](daemon/main.go)、[parsers.go](daemon/parsers.go)）**：

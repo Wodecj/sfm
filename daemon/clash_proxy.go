@@ -34,6 +34,7 @@ type ClashCompatProxy struct {
 	closeOnce     sync.Once
 	startupMu     sync.Mutex
 	startupDone   chan struct{}
+	hcSem         chan struct{}
 }
 
 func allocFreeLoopbackAddr() (string, error) {
@@ -86,6 +87,7 @@ func StartClashCompatProxy(
 		compiled:      compiled,
 		ctx:           ctx,
 		cancel:        cancel,
+		hcSem:         make(chan struct{}, 16),
 	}
 	p.srv = &http.Server{
 		Handler:           http.HandlerFunc(p.serveHTTP),
@@ -442,7 +444,12 @@ func (p *ClashCompatProxy) runTagsDelayTest(ctx context.Context, tags []string, 
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 64)
+	// Share a single global semaphore (16) across all providers so concurrent
+	// mobile TLS handshakes do not queue up and inflate measured latency.
+	sem := p.hcSem
+	if sem == nil {
+		sem = make(chan struct{}, 16)
+	}
 
 	for _, tag := range tags {
 		if ctx.Err() != nil {

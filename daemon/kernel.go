@@ -360,7 +360,23 @@ func (k *KernelController) startInner() error {
 		}
 	}
 
+	k.app.mu.RLock()
+	unifiedDelay := k.app.cfg.IsUnifiedDelay()
+	k.app.mu.RUnlock()
+
 	cmd := exec.Command(sb, "run", "--disable-color", "-D", k.app.baseDir, "-c", "box.json")
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "SFM_UNIFIED_DELAY=") {
+			env = append(env, e)
+		}
+	}
+	if unifiedDelay {
+		env = append(env, "SFM_UNIFIED_DELAY=1")
+	} else {
+		env = append(env, "SFM_UNIFIED_DELAY=0")
+	}
+	cmd.Env = env
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {

@@ -29,6 +29,7 @@ const tempConfig = reactive({
   },
   immediateProtect: false,
   ipv6: false,
+  unifiedDelay: true,
   showSpeed: `${window.localStorage.getItem( 'showSpeed' )}` === 'true',
   showQuickNodes: window.localStorage.getItem( 'showQuickNodes' ) !== 'false'
 })
@@ -53,6 +54,7 @@ const parseConfig = ( config = {} ) => {
   if ( config.autoDownGeo instanceof Object && config.autoDownGeo.enabled !== void 0 ) tempConfig.autoDownGeo.enabled = config.autoDownGeo.enabled
   if ( config.immediateProtect !== void 0 ) tempConfig.immediateProtect = config.immediateProtect
   if ( config.ipv6 === true ) tempConfig.ipv6 = true
+  if ( config.unifiedDelay !== void 0 ) tempConfig.unifiedDelay = config.unifiedDelay
 }
 
 const patchThis = async ( key = '' ) => {
@@ -99,6 +101,7 @@ const setAutoDownSub = () => commonSetter( '定时更新网络订阅', 'autoDown
 const setAutoDownGeo = () => commonSetter( '定时更新 Geo 数据库', 'autoDownGeo.enabled' )
 const setBindHost = () => commonSetter( '设置 api 响应范围', 'bindHost' )
 const setIPV6 = () => commonSetter( '开启 ipv6', 'ipv6' )
+const setUnifiedDelay = () => commonSetter( '统一延迟测速', 'unifiedDelay', '，将在下次启动或重启核心时生效' )
 const setImmediateProtect = () => commonSetter( '核心启动时立即守护', 'immediateProtect' )
 
 const reloadBaseConfig = () => nfetch.put( 'box/config', '' )
@@ -133,6 +136,7 @@ await getConfig()
       <CheckboxVue name="auto-down-geo" label="定时更新 Geo 数据库" :action="setAutoDownGeo" v-model="tempConfig.autoDownGeo.enabled" />
       <CheckboxVue name="immediate-protect" label="核心启动时立即守护" :action="setImmediateProtect" v-model="tempConfig.immediateProtect" />
       <CheckboxVue name="ipv6" label="开启 ipv6" :action="setIPV6" v-model="tempConfig.ipv6" />
+      <CheckboxVue name="unified-delay" label="统一延迟测速（对齐 Clash Meta）" :action="setUnifiedDelay" v-model="tempConfig.unifiedDelay" />
       <CheckboxVue name="show-speed" label="面板显示速率" v-model="tempConfig.showSpeed" />
       <CheckboxVue name="show-quick-nodes" label="首页显示快捷节点" v-model="tempConfig.showQuickNodes" />
       <ButtonVue name="reload-base-config" label="重载核心配置" :action="reloadBaseConfig" />

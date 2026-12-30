@@ -10,3 +10,4 @@ autoDownGeo:
   lastDownTime: 0
 ipv6: true
 immediateProtect: false
+unifiedDelay: true

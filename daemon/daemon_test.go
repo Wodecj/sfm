@@ -850,6 +850,52 @@ func TestAndroidFallbackDNSAndIPv4Ordering(t *testing.T) {
 	}
 }
 
+func TestUnifiedDelayDefaultAndToggleAndGlobalConcurrency(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "src"), 0o755)
+	// Legacy config.yaml without unifiedDelay must default to true
+	_ = os.WriteFile(filepath.Join(dir, "src", "config.yaml"), []byte("bindHost: 127.0.0.1\nauthorizationKey: secret\n"), 0o600)
+	app := NewApp(dir)
+	if err := app.LoadConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if !app.cfg.IsUnifiedDelay() {
+		t.Fatalf("expected unifiedDelay to default to true when omitted")
+	}
+
+	srv := httptest.NewServer(app.Handler())
+	defer srv.Close()
+
+	// PATCH unifiedDelay -> false
+	req, _ := http.NewRequest(http.MethodPatch, srv.URL+"/api/maho", strings.NewReader(`{"unifiedDelay":false}`))
+	req.Header.Set("authorization", "secret")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 from PATCH unifiedDelay, got %d", res.StatusCode)
+	}
+	if app.cfg.IsUnifiedDelay() {
+		t.Fatalf("expected unifiedDelay to become false after PATCH")
+	}
+
+	// Verify global healthcheck concurrency cap is 16
+	lnAddr, err := allocFreeLoopbackAddr()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := StartClashCompatProxy(lnAddr, "127.0.0.1:9", "sec", app, map[string][]string{}, map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	if cap(proxy.hcSem) != 16 {
+		t.Fatalf("expected global healthcheck semaphore cap 16, got %d", cap(proxy.hcSem))
+	}
+}
+
 func TestClashCompatProxyRejectsUnauthorizedProxiesImmediately(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "src", "log"), 0o755)

@@ -37,6 +37,14 @@ type MahoConfig struct {
 	AutoDownGeo      AutoDownGeoConfig `yaml:"autoDownGeo" json:"autoDownGeo"`
 	IPv6             bool              `yaml:"ipv6" json:"ipv6"`
 	ImmediateProtect bool              `yaml:"immediateProtect" json:"immediateProtect"`
+	UnifiedDelay     *bool             `yaml:"unifiedDelay,omitempty" json:"unifiedDelay,omitempty"`
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+// IsUnifiedDelay defaults to true when unset in legacy config.yaml files.
+func (c MahoConfig) IsUnifiedDelay() bool {
+	return c.UnifiedDelay == nil || *c.UnifiedDelay
 }
 
 type LogItem struct {
@@ -123,6 +131,7 @@ func defaultMahoConfig() MahoConfig {
 		AutoDownGeo:      AutoDownGeoConfig{Enabled: false, LastDownTime: 0},
 		IPv6:             true,
 		ImmediateProtect: false,
+		UnifiedDelay:     boolPtr(true),
 	}
 }
 
